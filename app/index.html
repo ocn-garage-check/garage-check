@@ -31,6 +31,7 @@
 <nav class="abas" aria-label="Seções">
   <div class="abas-in" role="tablist">
     <button role="tab" id="aba-consultar" aria-controls="painel-consultar" aria-selected="true">Consultar</button>
+    <button role="tab" id="aba-dado" aria-controls="painel-dado" aria-selected="false" tabindex="-1">Dado Check</button>
     <button role="tab" id="aba-recentes" aria-controls="painel-recentes" aria-selected="false" tabindex="-1">Recentes</button>
     <button role="tab" id="aba-sobre" aria-controls="painel-sobre" aria-selected="false" tabindex="-1">Como funciona</button>
   </div>
@@ -58,6 +59,57 @@
 
     <section id="choices" class="cartao choices" hidden></section>
     <section id="result" class="cartao destaque result" hidden></section>
+  </section>
+
+  <section id="painel-dado" role="tabpanel" aria-labelledby="aba-dado" hidden>
+    <h2 class="pagina">Dado Check</h2>
+    <p class="sub">Confere se o carro pernoita no endereço declarado pelo locatário, a partir do histórico do rastreador. O arquivo é lido neste aparelho e nada é guardado.</p>
+
+    <div id="dc-gate" class="cartao destaque dc-gate">
+      <h3>Acesso restrito</h3>
+      <p id="dc-gate-msg">Carregando…</p>
+      <div id="dc-google"></div>
+      <button class="ghost" id="dc-demo" type="button">Ver demonstração com dados fictícios</button>
+    </div>
+
+    <div id="dc-app" hidden>
+      <div class="dc-sessao"><span id="dc-quem"></span><button type="button" class="dc-link" id="dc-sair">Sair</button></div>
+      <p class="dc-aviso" id="dc-demo-aviso" hidden>Demonstração: endereço e históricos fictícios, gerados neste aparelho.</p>
+
+      <section class="cartao destaque dc-passo" id="dc-p1">
+        <h3><span class="n">1</span> Endereço declarado</h3>
+        <form id="dc-end" autocomplete="off">
+          <div class="fields">
+            <label class="field street"><span>Rua ou CEP</span>
+              <input id="dc-q" type="text" placeholder="Rua Augusta ou 01305-100" required enterkeyhint="next"></label>
+            <label class="field number"><span>Número</span>
+              <input id="dc-n" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="1500" enterkeyhint="search"></label>
+          </div>
+          <button class="primary" type="submit">Localizar</button>
+        </form>
+        <p class="status" id="dc-st1" role="status" aria-live="polite"></p>
+        <div id="dc-escolha" hidden></div>
+        <div id="dc-end-res" hidden></div>
+        <div id="dc-guarda" class="dc-guarda" hidden></div>
+      </section>
+
+      <section class="cartao destaque dc-passo" id="dc-p2" hidden>
+        <h3><span class="n">2</span> Histórico do rastreador</h3>
+        <form id="dc-ids" class="fields dc-ids" autocomplete="off" onsubmit="return false">
+          <label class="field"><span>Contrato (opcional)</span><input id="dc-contrato" type="text" placeholder="Nº do contrato"></label>
+          <label class="field"><span>Placa (opcional)</span><input id="dc-placa" type="text" placeholder="ABC1D23" autocapitalize="characters"></label>
+        </form>
+        <div id="dc-arquivo-wrap">
+          <p class="hint">Na SmartGPS, exporte o histórico de posições do veículo, em Excel ou CSV, de pelo menos 14 dias (o ideal são 30).</p>
+          <label class="dc-arquivo"><input type="file" id="dc-file" accept=".csv,.txt,.xlsx,.xls"><span>Escolher arquivo</span></label>
+        </div>
+        <div id="dc-exemplos" hidden></div>
+        <p class="status" id="dc-st2" role="status" aria-live="polite"></p>
+        <div id="dc-colunas" hidden></div>
+      </section>
+
+      <section class="cartao destaque dc-passo result" id="dc-p3" hidden></section>
+    </div>
   </section>
 
   <section id="painel-recentes" role="tabpanel" aria-labelledby="aba-recentes" hidden>
@@ -104,6 +156,8 @@
     </div>
   </form>
 </dialog>
+
+<section id="laudo" class="laudo" hidden></section>
 
 <script type="module" src="app.js"></script>
 </body>

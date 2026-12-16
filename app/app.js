@@ -1,9 +1,9 @@
-import { normStreet, prettyStreet, titleCase, streetType } from "./normalize.js";
+import { prettyStreet, titleCase } from "./normalize.js";
 import { decode, infer } from "./engine.js";
+import { state, loadMeta as loadMetaData, loadStreets, loadRecords, viaCep, findStreets, parseQuery, geocode } from "./iptu.js";
+import { initDadoCheck } from "./dado-check.js";
 
 const $ = (s) => document.querySelector(s);
-const DATA = "data/";
-const state = { meta: null, streets: null, shards: new Map() };
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -12,114 +12,11 @@ const store = {
 
 // ------------------------------------------------------------------ dados
 async function loadMeta() {
-  try {
-    const r = await fetch(DATA + "meta.json", { cache: "no-cache" });
-    if (!r.ok) throw 0;
-    state.meta = await r.json();
-    const m = state.meta;
-    $("#base-info").textContent =
-      `Base do IPTU${m.exercicio ? " " + m.exercicio : ""}: ${m.registros.toLocaleString("pt-BR")} unidades, ` +
-      `${m.enderecos.toLocaleString("pt-BR")} endereços. Atualizada em ${new Date(m.gerado_em + "T12:00").toLocaleDateString("pt-BR")}.`;
-  } catch {
-    state.meta = null;
-    $("#base-info").textContent = "A base do IPTU ainda não foi carregada neste site. Por enquanto, o app oferece só a verificação visual pelo Street View.";
-  }
-}
-
-async function loadStreets() {
-  if (state.streets) return state.streets;
-  const r = await fetch(DATA + "streets.json");
-  if (!r.ok) throw new Error("Não foi possível carregar o índice de ruas.");
-  const raw = await r.json();
-  state.streets = raw.map(([key, codlog, nome, bairro, ceps, n]) => ({ key, codlog, nome, bairro, ceps: ceps ? ceps.split(",") : [], n }));
-  return state.streets;
-}
-
-async function loadRecords(codlog) {
-  const i = Number(codlog) % state.meta.shards;
-  if (!state.shards.has(i)) {
-    const r = await fetch(`${DATA}s/${String(i).padStart(4, "0")}.json`);
-    if (!r.ok) throw new Error("Falha ao carregar os dados desta rua.");
-    state.shards.set(i, await r.json());
-  }
-  return state.shards.get(i)[codlog] || {};
-}
-
-async function viaCep(cep) {
-  const r = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
-  if (!r.ok) throw new Error("Não consegui consultar o CEP agora. Tente pelo nome da rua.");
-  const j = await r.json();
-  if (j.erro) throw new Error("CEP não encontrado. Confira os números ou digite o nome da rua.");
-  return j;
-}
-
-// ------------------------------------------------------------------ busca
-function lev(a, b) {
-  if (a === b) return 0;
-  const m = a.length, n = b.length; if (!m || !n) return m || n;
-  let prev = Array.from({ length: n + 1 }, (_, j) => j);
-  for (let i = 1; i <= m; i++) {
-    const cur = [i];
-    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    prev = cur;
-  }
-  return prev[n];
-}
-// Similaridade entre nomes normalizados: média do melhor casamento de cada palavra
-// digitada (tolerante a erros de digitação), penalizando palavras sobrando.
-function similarity(q, k) {
-  if (q === k) return 1;
-  const a = q.split(" "), b = k.split(" ");
-  let sum = 0;
-  for (const t of a) {
-    let best = 0;
-    for (const u of b) {
-      const sim = u.startsWith(t) && t.length >= 3 ? 0.95 : 1 - lev(t, u) / Math.max(t.length, u.length);
-      if (sim > best) best = sim;
-    }
-    sum += best;
-  }
-  return (sum / a.length) * (0.85 + 0.15 * Math.min(a.length, b.length) / Math.max(a.length, b.length));
-}
-
-function findStreets(name, cep, bairro) {
-  const key = normStreet(name);
-  if (!key) return { exact: [], fuzzy: [] };
-  let exact = state.streets.filter((s) => s.key === key);
-  const tipo = streetType(name);
-  if (tipo && exact.length > 1) {
-    const byType = exact.filter((s) => streetType(s.nome) === tipo || s.nome.toUpperCase().startsWith(tipo + " "));
-    if (byType.length) exact = byType;
-  }
-  if (cep && exact.length > 1) {
-    const c5 = cep.slice(0, 5);
-    const byCep = exact.filter((s) => s.ceps.includes(c5));
-    if (byCep.length) exact = byCep;
-  }
-  if (bairro && exact.length > 1) {
-    const b = normStreet(bairro);
-    const byB = exact.filter((s) => normStreet(s.bairro) === b);
-    if (byB.length) exact = byB;
-  }
-  if (exact.length) return { exact, fuzzy: [] };
-  const scored = [];
-  for (const s of state.streets) {
-    const sc = similarity(key, s.key);
-    if (sc >= 0.6) scored.push([sc + Math.min(s.n, 500) / 50000, s]);
-  }
-  scored.sort((x, y) => y[0] - x[0]);
-  return { exact: [], fuzzy: scored.slice(0, 8).map((x) => x[1]) };
-}
-
-function parseQuery(q, n) {
-  q = q.trim();
-  const cep = q.replace(/\D/g, "");
-  if (/^\d{5}-?\d{3}$/.test(q) || (cep.length === 8 && /^[\d.\-\s]+$/.test(q))) return { cep, num: n };
-  let num = n, street = q, bairro = "";
-  const m = q.match(/^(.*?)[,\s]+(?:n[ºo°.]?\s*)?(\d{1,5})(?:\s*[-,]\s*(.*))?$/i);
-  if (m && m[1].trim().length > 2) { street = m[1]; num = num || m[2]; bairro = (m[3] || "").trim(); }
-  else if (num) street = q.replace(/,.*$/, "");
-  return { street: street.trim(), num, bairro };
+  const m = await loadMetaData();
+  $("#base-info").textContent = m
+    ? `Base do IPTU${m.exercicio ? " " + m.exercicio : ""}: ${m.registros.toLocaleString("pt-BR")} unidades, ` +
+      `${m.enderecos.toLocaleString("pt-BR")} endereços. Atualizada em ${new Date(m.gerado_em + "T12:00").toLocaleDateString("pt-BR")}.`
+    : "A base do IPTU ainda não foi carregada neste site. Por enquanto, o app oferece só a verificação visual pelo Street View.";
 }
 
 // ------------------------------------------------------------------ UI
@@ -226,14 +123,6 @@ function renderResult({ nome, num, bairro, cep, rec, verdict, neighbors, note })
   geocode(addr).then((g) => { const a = $("#lnk-sv"); if (g && a) a.href = mapsLinks(addr, g).sv; });
 }
 
-async function geocode(addr) {
-  try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(addr)}`, { headers: { "Accept-Language": "pt-BR" } });
-    const j = await r.json();
-    return j[0] ? { lat: (+j[0].lat).toFixed(6), lon: (+j[0].lon).toFixed(6) } : null;
-  } catch { return null; }
-}
-
 function renderChoices(list, num, fuzzy) {
   const items = list.map((s, i) => `<li><button type="button" data-i="${i}">
       <span>${esc(prettyStreet(s.nome))}</span><small>${esc(prettyBairro(s.bairro))}${s.ceps[0] ? `, CEP ${s.ceps[0]}-xxx` : ""}</small></button></li>`).join("");
@@ -327,7 +216,7 @@ $("#search").addEventListener("submit", async (e) => {
 });
 
 // ------------------------------------------------------------------ abas
-const TABS = ["consultar", "recentes", "sobre"];
+const TABS = ["consultar", "dado", "recentes", "sobre"];
 function selectTab(name, focus = false) {
   for (const t of TABS) {
     const on = t === name, tab = $("#aba-" + t);
@@ -355,6 +244,7 @@ $("#settings").addEventListener("close", () => {
 (async () => {
   await loadMeta();
   renderRecent();
+  initDadoCheck();
   if (state.meta && "requestIdleCallback" in window) requestIdleCallback(() => loadStreets().catch(() => {}));
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

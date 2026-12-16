@@ -37,6 +37,36 @@ O GeoSampa bloqueia downloads automáticos, por isso o arquivo passa pela Releas
 
 **Atualização anual:** edite a Release `fonte`, troque o anexo pelo arquivo do novo ano e salve. O processamento roda de novo.
 
+## Dado Check (verificação de endereço do locatário)
+
+Aba de acesso restrito que confere se o carro **pernoita no endereço declarado**, a partir do histórico exportado do rastreador (SmartGPS ou qualquer planilha com data, posição e ignição).
+
+1. **Endereço:** busca no IPTU. A garagem define o raio: com garagem, 100 m (o carro dorme no lote); sem dado, 200 m; garagem improvável, 250 m (dorme na rua). Se o mapa só achar a rua, o operador cola as coordenadas do imóvel.
+2. **Arquivo:** Excel (.xlsx/.xls) ou CSV. As colunas são reconhecidas sozinhas ou indicadas uma vez (o mapeamento fica salvo no aparelho).
+3. **Local de guarda (opcional):** se o contrato informa uma garagem ou estacionamento fora do endereço, as noites lá contam como compatíveis.
+4. **Resultado:** para cada dia (das 12h às 12h do dia seguinte), o local onde o carro ficou mais tempo parado com a ignição desligada. Compatível com 60% ou mais dos dias no endereço ou no local de guarda; inconclusivo entre 40% e 60%; divergente abaixo disso; mínimo de 7 dias válidos.
+5. **Locais recorrentes:** quando o carro dorme 3 noites ou mais num mesmo ponto fora do endereço, o app identifica o tipo de local (OpenStreetMap + IPTU: garagem, estacionamento, residência…). Locais a até 1 km ou identificados como garagem/estacionamento viram **"Verificar"** (verificação manual), não divergência. O endereço do ponto só aparece se o operador tocar em "Mostrar endereço para verificação", e o laudo registra a consulta.
+
+Critérios versionados (`DC-1`) em `app/dado-engine.js`.
+6. **Laudo:** página para imprimir ou salvar em PDF, com operador, contrato, placa, critérios e a impressão digital (SHA-256) do arquivo, sem coordenadas.
+
+**Privacidade:** o arquivo é lido só no aparelho de quem usa. Nada é enviado nem guardado, exceto o mapeamento de colunas. O resultado e o laudo não contêm coordenadas. O endereço declarado (sem nome de pessoa) é enviado ao OpenStreetMap para achar o ponto no mapa; para identificar o tipo dos locais recorrentes, vai ao OpenStreetMap só o ponto, sem nome, placa ou contrato. A cláusula do contrato deve mencionar a verificação do endereço **e do local de guarda do veículo**.
+
+**Demonstração:** funciona sem login, com quatro casos fictícios gerados no próprio aparelho (mora no endereço, endereço falso, motorista que trabalha à noite, carro guardado em estacionamento), e permite declarar um local de guarda fictício.
+
+### Ativar o login com Google (uma vez, cerca de 10 minutos)
+
+1. Em [console.cloud.google.com](https://console.cloud.google.com), crie um projeto (ex.: "Garage Check").
+2. **APIs e serviços → Tela de consentimento OAuth:** tipo **Interno** se a empresa usa Google Workspace (só contas da empresa); senão **Externo**.
+3. **APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth → Aplicativo da Web.** Em **Origens JavaScript autorizadas**, coloque o endereço do site (ex.: `https://ocn-garage-check.github.io`). Copie o **ID do cliente**.
+4. Neste repositório, edite `app/dado-config.js`: cole o ID em `googleClientId` e preencha `dominiosPermitidos` (ex.: `["ocnbrasil.com.br"]`) ou `emailsPermitidos`. Salve (commit); o site é republicado sozinho.
+
+Nesta fase o login controla a tela: como não há dados no servidor, não há o que proteger além disso. Na fase 2 (integração direta com a API do rastreador), a chave da API fica numa função de servidor que repete a validação do login.
+
+### Testes
+
+`node tests/dado_check.test.mjs`
+
 ## Opcional: foto da fachada
 
 Em **Ajustes** (engrenagem), cole uma chave da Google Maps API com a *Street View Static API* ativa. A foto passa a aparecer no resultado. A chave fica salva só no aparelho.

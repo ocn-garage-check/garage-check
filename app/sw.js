@@ -1,6 +1,6 @@
 // Service worker: app instalável e consultas já feitas disponíveis offline.
-const VERSION = "gc-v3";
-const SHELL = ["./", "index.html", "style.css", "app.js", "engine.js", "normalize.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/ocn.svg"];
+const VERSION = "gc-v4";
+const SHELL = ["./", "index.html", "style.css", "app.js", "engine.js", "normalize.js", "iptu.js", "dado-check.js", "dado-engine.js", "dado-demo.js", "dado-config.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/ocn.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
