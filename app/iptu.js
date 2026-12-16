@@ -128,12 +128,18 @@ export async function reverseGeocode(lat, lon) {
 
 // Geocodificação pelo OpenStreetMap (Nominatim). Envia só o endereço, nunca dados de pessoas.
 // `exato` indica se o ponto é do imóvel (número encontrado) ou só da rua.
-export async function geocode(addr) {
+// Com `partes` ({ rua, num, cidade, uf }), tenta primeiro a busca estruturada, que acerta mais o número.
+export async function geocode(addr, partes = null) {
+  const base = "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&countrycodes=br";
+  const buscar = async (qs) => { const r = await fetch(`${base}&${qs}`, { headers: { "Accept-Language": "pt-BR" } }); return (await r.json())[0] || null; };
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&countrycodes=br&q=${encodeURIComponent(addr)}`, { headers: { "Accept-Language": "pt-BR" } });
-    const j = await r.json();
-    if (!j[0]) return null;
-    const g = j[0];
+    let g = null;
+    if (partes && partes.num) {
+      g = await buscar(`street=${encodeURIComponent(`${partes.num} ${partes.rua}`)}&city=${encodeURIComponent(partes.cidade)}&state=${encodeURIComponent(partes.uf)}`);
+      if (g && !(g.address && g.address.house_number)) g = null;   // estruturada sem número: tenta a busca livre
+    }
+    if (!g) g = await buscar(`q=${encodeURIComponent(addr)}`);
+    if (!g) return null;
     // Número interpolado (place=house vindo de uma linha de interpolação) pode errar por dezenas de metros.
     const interpolado = g.category === "place" && g.type === "house" && g.osm_type === "way";
     const exato = !interpolado && (Boolean(g.address && g.address.house_number) || ["building", "house"].includes(g.addresstype));

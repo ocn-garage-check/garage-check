@@ -83,7 +83,7 @@ function limparSessao() {
 function reiniciar() {
   $("#dc-end").reset(); $("#dc-ids").reset?.();
   for (const id of ["#dc-escolha", "#dc-end-res", "#dc-guarda", "#dc-colunas", "#dc-p3"]) { $(id).hidden = true; $(id).innerHTML = ""; }
-  $("#dc-p2").hidden = true; $("#dc-end").hidden = false;
+  $("#dc-p2").hidden = false; $("#dc-end").hidden = false;
   st("#dc-st1", ""); st("#dc-st2", "");
 }
 
@@ -137,7 +137,7 @@ async function fecharEndereco({ nome, num, bairro, cidade, uf, garagem, motivo }
   const rua = prettyStreet(nome);
   const texto = `${rua}, ${num}${bairro ? " - " + titleCase(bairro) : ""}, ${cidade} - ${uf}`;
   st("#dc-st1", "Localizando o imóvel no mapa…");
-  const g = await geocode(`${rua}, ${num}, ${cidade} - ${uf}`);
+  const g = await geocode(`${rua}, ${num}, ${cidade} - ${uf}`, { rua, num, cidade, uf });
   st("#dc-st1", "");
   definirEndereco({ texto, lat: g ? +g.lat : null, lon: g ? +g.lon : null, ponto: g ? (g.exato ? "exato" : "aproximado") : "ausente",
     garagem: garagem || { code: null, label: `Sem dado (${motivo})` } });
@@ -179,8 +179,8 @@ function definirEndereco(end) {
     definirEndereco({ ...end, lat: m[0], lon: m[1], ponto: "manual" });
   };
   const aprox = $("#dc-aprox");
-  if (aprox) aprox.onclick = () => { end.confirmadoAprox = true; aprox.remove(); liberarPasso2(); };
-  if (!precisa || end.confirmadoAprox) liberarPasso2(); else $("#dc-p2").hidden = true;
+  if (aprox) aprox.onclick = () => { end.confirmadoAprox = true; aprox.remove(); reanalisar(); };
+  reanalisar();
 }
 
 
@@ -246,19 +246,17 @@ async function localizarGuarda(q, n) {
       }
     }
     const texto = `${prettyStreet(nome)}${num ? ", " + num : ""}${bairro ? " - " + titleCase(bairro) : ""}, ${cidade} - ${uf}`;
-    const g = await geocode(`${prettyStreet(nome)}${num ? ", " + num : ""}, ${cidade} - ${uf}`);
+    const g = await geocode(`${prettyStreet(nome)}${num ? ", " + num : ""}, ${cidade} - ${uf}`, num ? { rua: prettyStreet(nome), num, cidade, uf } : null);
     st("#dc-st1", "");
     S.guarda = { texto, rotulo, lat: g ? +g.lat : null, lon: g ? +g.lon : null, ponto: g ? (g.exato ? "exato" : "aproximado") : "ausente" };
     renderGuarda(); reanalisar();
   } catch (err) { st("#dc-st1", err.message || "Não consegui localizar o local de guarda.", true); }
 }
 
-function reanalisar() { if (S.arquivo && S.endereco && !$("#dc-p2").hidden) analisar(); }
+function reanalisar() { if (S.arquivo) analisar(); }
 
-function liberarPasso2() {
-  $("#dc-p2").hidden = false;
-  if (S.arquivo) analisar();
-}
+// O ponto do imóvel serve para a análise se for exato, informado à mão ou aceito como aproximado.
+const pontoPronto = (end) => end && end.lat != null && (end.ponto === "exato" || end.ponto === "manual" || end.confirmadoAprox);
 
 // ================================================================ passo 2: arquivo
 async function exemplo(c) {
@@ -346,7 +344,15 @@ const guardaValida = () => S.guarda && (S.guarda.ponto === "exato" || S.guarda.p
 
 function analisar() {
   const end = S.endereco, a = S.arquivo;
-  if (!end || !a || end.lat == null) return;
+  if (!a) return;
+  if (!end || !pontoPronto(end)) {
+    $("#dc-p3").hidden = true;
+    return st("#dc-st2", !end
+      ? `${a.nome}: arquivo lido (${a.dados.length.toLocaleString("pt-BR")} linhas). Agora informe o endereço declarado no passo 1 para ver o resultado.`
+      : end.lat == null
+        ? `${a.nome}: arquivo lido. O endereço não foi localizado no mapa: no passo 1, cole as coordenadas do imóvel para ver o resultado.`
+        : `${a.nome}: arquivo lido. O ponto do imóvel no mapa é aproximado: no passo 1, cole as coordenadas do imóvel ou toque em “Usar ponto aproximado” para ver o resultado.`);
+  }
   const { pontos, rejeitadas } = E.toPoints(a.dados, S.mapa);
   const g = guardaValida() ? { lat: S.guarda.lat, lon: S.guarda.lon } : null;
   const res = E.analisar(pontos, { lat: end.lat, lon: end.lon }, end.raio, g);
@@ -457,6 +463,7 @@ function mostrar(r, rolar) {
       <div class="medidor"><i class="m-ok" style="left:0;right:${100 - pOk}%"></i>${pMan ? `<i class="m-man" style="left:${pOk}%;right:${100 - pOk - pMan}%"></i>` : ""}</div>
     </div>
     <p class="headline">${esc(v.frase)}</p>
+    ${S.endereco.ponto === "aproximado" && r.veredito !== "compativel" ? `<p class="dc-aviso">Atenção: o ponto do imóvel é aproximado (o mapa achou a rua, não o número). A diferença pode ser erro de localização, não do locatário. Cole as coordenadas do imóvel no passo 1 antes de concluir.</p>` : ""}
     ${faixa(r)}
     ${locaisHTML(r, true)}
     <ul class="evid dc-num">
@@ -494,8 +501,9 @@ function laudo() {
     ${S.demo ? `<div class="l-demo">DEMONSTRAÇÃO · DADOS FICTÍCIOS · SEM VALOR</div>` : ""}
     <header class="l-cab">
       <img src="icons/ocn.svg" alt="OCN" width="70">
-      <div><h1>Laudo de verificação de endereço</h1><p>Dado Check · critérios ${esc(k.versao)} · emitido em ${dataBR(r.emitido)}</p></div>
+      <div><h1>Laudo de verificação de endereço</h1><p>Dado Check · versão de teste · critérios ${esc(k.versao)} · emitido em ${dataBR(r.emitido)}</p></div>
     </header>
+    <p class="l-teste">Versão de teste: os critérios ainda estão em calibração com casos reais. Use este laudo como apoio à análise, não como decisão.</p>
     <h2>Identificação</h2>
     <dl>
       <dt>Operador</dt><dd>${esc(S.usuario.email)}</dd>
@@ -521,6 +529,7 @@ function laudo() {
     <h2>Resultado</h2>
     <p class="l-ver l-${v.cls}"><b>${v.palavra}</b> · ${esc(contaTexto(r))}</p>
     <p>${esc(v.frase)}</p>
+    ${end.ponto === "aproximado" ? `<p class="l-teste">O ponto do imóvel usado é aproximado (rua localizada, número não). Diferenças podem decorrer de erro de localização.</p>` : ""}
     <p>Dias sem parada longa: ${c.indef} · dias sem dados: ${c.vazio} (não entram na conta).</p>
     ${faixa(r)}
     ${locaisHTML(r, false)}
