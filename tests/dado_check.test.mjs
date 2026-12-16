@@ -120,4 +120,72 @@ t("poucos dias → dados insuficientes", () => {
   const r = analisar(toPoints(rows.slice(h + 1), m).pontos, DEMO_CASA, 100);
   assert.equal(r.veredito, "insuficiente");
 });
+
+// ------------------------------------------------------------ auditoria: arquivos difíceis
+const H = 3600e3;
+const pad = (x) => String(x).padStart(2, "0");
+const br = (t) => { const d = new Date(t - 3 * H); return `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:00`; };
+// Rastreador que só transmite em movimento: um ponto ao desligar à noite, o próximo já rodando de manhã.
+function dorminhoco(distManha, dias = 14) {
+  const casa = DEMO_CASA, linhas = [];
+  const t0 = Date.UTC(2026, 10, 1, 15);   // 12h de Brasília
+  for (let d = 0; d < dias; d++) {
+    const base = t0 + d * 24 * H;
+    for (let k = 0; k < 18; k++) linhas.push([base + k * 30 * 60e3, casa.lat + 0.02 + k * 0.001, casa.lon, 40, 1]);       // rodando à tarde
+    linhas.push([base + 10 * H, casa.lat, casa.lon, 0, 0]);                                                           // 22h: desliga em casa
+    const dLat = distManha / 111000;
+    for (let k = 0; k < 8; k++) linhas.push([base + 18.5 * H + k * 15 * 60e3, casa.lat + dLat + k * 0.002, casa.lon, 35, 1]); // 6h30: já rodando
+  }
+  return linhas.map(([t, la, lo, v, ig]) => ({ t, lat: la, lon: lo, vel: v, ign: !!ig }));
+}
+t("rastreador que dorme: primeiro ponto da manhã a 800 m → noite conta em casa", () => {
+  const r = analisar(dorminhoco(800), DEMO_CASA, 100);
+  assert.ok(r.contagem.casa >= 12, JSON.stringify(r.contagem));
+  assert.equal(r.veredito, "compativel");
+});
+t("rastreador que dorme: primeiro ponto da manhã a 5 km → não presume (sem parada longa)", () => {
+  const r = analisar(dorminhoco(5000), DEMO_CASA, 100);
+  assert.equal(r.contagem.casa, 0, JSON.stringify(r.contagem));
+  assert.equal(r.veredito, "insuficiente");
+});
+t("CSV com vírgula, ponto decimal e linha de título", () => {
+  const csv = "Relatório de posições, gerado em 01/12/2026\n\nData,Lat,Lng,Velocidade,Ignição\n02/11/2026 22:15:00,-23.573300,-46.641700,0,Desligada\n02/11/2026 22:45:00,-23.573300,-46.641700,0,Desligada\n";
+  const rows = parseCSV(csv);
+  const h = findHeader(rows);
+  assert.deepEqual(rows[h], ["Data", "Lat", "Lng", "Velocidade", "Ignição"]);
+  const m = guessMapping(rows[h], rows.slice(h + 1));
+  assert.equal(m.datahora, 0, "coluna Data com hora vira data e hora");
+  assert.deepEqual(mappingProblems(m), []);
+  assert.equal(toPoints(rows.slice(h + 1), m).pontos[0].lat, -23.5733);
+});
+t("coluna de endereço por extenso não é tomada como posição", () => {
+  const rows = [["Data/Hora", "Posição", "Ignição"], ["02/11/2026 22:15", "Rua Augusta, 1500 - São Paulo, 01305-100", "OFF"], ["02/11/2026 22:45", "Rua Augusta, 1500 - São Paulo, 01305-100", "OFF"]];
+  const m = guessMapping(rows[0], rows.slice(1));
+  assert.equal(m.posicao, undefined);
+  assert.ok(mappingProblems(m).length > 0);
+});
+t("ignição sem cabeçalho reconhecível é achada pelos valores", () => {
+  const rows = [["Quando", "Latitude", "Longitude", "Estado"], ["02/11/2026 22:15", "-23,57", "-46,64", "Desligado"], ["02/11/2026 23:15", "-23,57", "-46,64", "Desligado"], ["03/11/2026 06:15", "-23,58", "-46,65", "Ligado"]];
+  const m = guessMapping(rows[0], rows.slice(1));
+  assert.equal(m.ignicao, 3);
+});
+t("linha com ignição vazia usa a velocidade", () => {
+  const pts = dorminhoco(100).map((p, i) => (i % 5 === 0 ? { ...p, ign: null } : p));
+  const r = analisar(pts, DEMO_CASA, 100);
+  assert.equal(r.veredito, "compativel");
+});
+t("arquivo de menos de um dia → mensagem clara, sem quebrar", () => {
+  const pts = Array.from({ length: 40 }, (_, k) => ({ t: Date.UTC(2026, 10, 2, 15) + k * 10 * 60e3, lat: DEMO_CASA.lat, lon: DEMO_CASA.lon, vel: 0, ign: false }));
+  const r = analisar(pts, DEMO_CASA, 100);
+  assert.ok(r.erro && /menos de um dia/.test(r.erro), JSON.stringify(r).slice(0, 120));
+});
+// geocodificação com respostas simuladas do OpenStreetMap
+const { geocode } = await import("../app/iptu.js");
+const resp = (o) => async () => ({ json: async () => [o] });
+globalThis.fetch = resp({ lat: "-23.5", lon: "-46.6", category: "place", type: "house", osm_type: "way", address: { house_number: "120" } });
+assert.equal((await geocode("x")).exato, false); ok++; console.log("ok  geocodificação: número interpolado não conta como ponto exato");
+globalThis.fetch = resp({ lat: "-23.5", lon: "-46.6", category: "place", type: "house", osm_type: "node", address: { house_number: "120" } });
+assert.equal((await geocode("x")).exato, true); ok++; console.log("ok  geocodificação: ponto de endereço conta como exato");
+globalThis.fetch = resp({ lat: "-23.5", lon: "-46.6", category: "highway", type: "residential", addresstype: "road", address: { road: "Rua X" } });
+assert.equal((await geocode("x")).exato, false); ok++; console.log("ok  geocodificação: só a rua → aproximado");
 console.log(`\n${ok} testes passaram.`);

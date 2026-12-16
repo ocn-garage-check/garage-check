@@ -37,8 +37,7 @@ export function decodeBytes(buf) {
 }
 
 export function parseCSV(text) {
-  const first = text.split(/\r?\n/).find((l) => l.trim()) || "";
-  const delim = [";", "\t", ",", "|"].map((d) => [d, countOutsideQuotes(first, d)]).sort((a, b) => b[1] - a[1])[0][0];
+  const delim = detectDelim(text.split(/\r?\n/).filter((l) => l.trim()).slice(0, 30));
   const rows = []; let row = [], cell = "", q = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
@@ -55,6 +54,17 @@ export function parseCSV(text) {
   if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
   return rows.filter((r) => r.some((x) => String(x).trim() !== ""));
 }
+// O separador é o que aparece com a mesma contagem (> 0) no maior número de linhas;
+// empate: o de contagem maior (com vírgula decimal, ";" aparece mais vezes que ",").
+function detectDelim(lines) {
+  let best = [";", 0, 0];
+  for (const d of [";", "\t", ",", "|"]) {
+    const freq = new Map();
+    for (const l of lines) { const n = countOutsideQuotes(l, d); if (n > 0) freq.set(n, (freq.get(n) || 0) + 1); }
+    for (const [n, f] of freq) if (f > best[2] || (f === best[2] && n > best[1])) best = [d, n, f];
+  }
+  return best[0];
+}
 function countOutsideQuotes(line, d) {
   let n = 0, q = false;
   for (const c of line) { if (c === '"') q = !q; else if (c === d && !q) n++; }
@@ -70,7 +80,7 @@ const PADROES = {
   lat: [/^lat$/, /latitude/],
   lon: [/^lon$/, /^lng$/, /^long$/, /longitude/],
   posicao: [/posicao/, /position/, /coordenada/, /lat.*lon/],
-  ignicao: [/igni/, /^ign$/, /ignition/],
+  ignicao: [/igni/, /^ign$/, /ignition/, /^motor$/],
   velocidade: [/veloc/, /speed/, /km\/h/],
 };
 export const CAMPOS = [
@@ -101,7 +111,30 @@ export function guessMapping(headers, sample = []) {
   // ordem importa: "data/hora" antes de "data" e "hora"; lat/lon antes de "posição"
   ["datahora", "lat", "lon", "ignicao", "velocidade"].forEach(take);
   if (m.datahora == null) { take("data"); take("hora"); }
-  if (m.lat == null || m.lon == null) { delete m.lat; delete m.lon; take("posicao"); }
+  // Coluna "Data" que já traz a hora junto ("02/11/2026 22:15:00") vale como data e hora.
+  if (m.datahora == null && m.data != null && m.hora == null && sample.length) {
+    const comHora = sample.filter((r) => /\d{1,2}:\d{2}/.test(String(r[m.data] ?? ""))).length;
+    if (comHora >= sample.length * 0.8) { m.datahora = m.data; delete m.data; }
+  }
+  if (m.lat == null || m.lon == null) {
+    delete m.lat; delete m.lon; take("posicao");
+    // "Posição" com endereço por extenso não serve: só fica se os valores forem coordenadas.
+    if (m.posicao != null && sample.length) {
+      const ok = sample.filter((r) => parsePos(r[m.posicao])).length;
+      if (ok < sample.length * 0.8) { used.delete(m.posicao); delete m.posicao; }
+    }
+  }
+  // Ignição sem cabeçalho reconhecível: coluna de textos que se leem como ligado/desligado, com os dois valores.
+  if (m.ignicao == null && sample.length) {
+    const j = headers.findIndex((_, k) => {
+      if (used.has(k)) return false;
+      const vals = sample.map((r) => r[k]).filter((v) => String(v ?? "").trim() !== "");
+      if (vals.length < sample.length * 0.8 || vals.some((v) => typeof v === "number" || /^-?[\d.,]+$/.test(String(v).trim()))) return false;
+      const b = vals.map(parseIgn);
+      return b.every((x) => x != null) && b.includes(true) && b.includes(false);
+    });
+    if (j >= 0) { m.ignicao = j; used.add(j); }
+  }
   // Sem cabeçalho reconhecível: procura colunas numéricas com cara de coordenada no Brasil.
   if (m.lat == null && m.posicao == null && sample.length) {
     const cols = headers.map((_, j) => sample.map((r) => num(r[j])).filter((x) => x != null));
@@ -183,10 +216,10 @@ export function parseIgn(v) {
 }
 
 function parsePos(v) {
-  const nums = String(v ?? "").match(/-?\d+(?:[.,]\d+)?/g);
+  const nums = String(v ?? "").match(/-?\d{1,3}[.,]\d{3,}/g);   // coordenadas têm casas decimais
   if (!nums || nums.length < 2) return null;
   const a = num(nums[0]), b = num(nums[1]);
-  return a == null || b == null ? null : [a, b];
+  return a == null || b == null || Math.abs(a) > 90 || Math.abs(b) > 180 ? null : [a, b];
 }
 
 // Linhas da tabela → posições { t, lat, lon, ign, vel }.
@@ -216,8 +249,8 @@ const median = (xs) => { const s = [...xs].sort((a, b) => a - b), n = s.length; 
 
 // ------------------------------------------------------------ análise
 function isParked(p, metodo) {
-  if (metodo === "ignicao") return p.ign === false;
-  return p.vel != null && p.vel < 3;
+  if (metodo === "ignicao" && p.ign != null) return p.ign === false;
+  return p.vel != null && p.vel < 3;   // sem ignição na linha (ou no arquivo): velocidade zero
 }
 
 // Paradas: sequências de posições paradas no mesmo lugar, do primeiro registro
@@ -232,9 +265,14 @@ export function paradas(pts, metodo) {
     let fim = ultimo.t;
     if (j < pts.length) {
       const prox = pts[j];
-      // Se o próximo registro já está longe e veio muito depois, não sabemos quando o carro saiu:
-      // conta só até o último registro parado.
-      fim = distM(prox, grupo[0]) > CRITERIOS.raioParada && prox.t - ultimo.t > 2 * H ? ultimo.t + 10 * 60e3 : prox.t;
+      // Se o próximo registro já está longe e veio muito depois, não sabemos exatamente quando o carro saiu.
+      // Muitos rastreadores param de transmitir com o carro desligado: se o próximo ponto está a até 2 km,
+      // o carro saiu pouco antes dele (desconta o trajeto a ~20 km/h). Mais longe que isso, conta só até o
+      // último registro parado — pode ter havido deslocamento sem sinal.
+      const d = distM(prox, grupo[0]), gap = prox.t - ultimo.t;
+      if (d <= CRITERIOS.raioParada || gap <= 2 * H) fim = prox.t;
+      else if (d <= 2000) fim = Math.max(ultimo.t, prox.t - (d / 5.5) * 1000 - 5 * 60e3);
+      else fim = ultimo.t + 10 * 60e3;
     }
     out.push({ ini: grupo[0].t, fim, lat: median(grupo.map((p) => p.lat)), lon: median(grupo.map((p) => p.lon)) });
     i = j;
@@ -278,6 +316,7 @@ export function analisar(pontos, casa, raio, guarda = null) {
     }
     dias.push(dia);
   }
+  if (!dias.length) return { erro: "O arquivo cobre menos de um dia inteiro. Exporte um período maior (o ideal são 30 dias)." };
   return resumir(dias, casa, raio, metodo, pontos, guarda);
 }
 

@@ -159,7 +159,7 @@ function definirEndereco(end) {
   end.raio = E.raioPorGaragem(end.garagem?.code);
   S.endereco = end;
   $("#dc-end").hidden = true;
-  const pontoTxt = { exato: "no imóvel", aproximado: "aproximado: só a rua foi localizada", manual: "informado manualmente", ausente: "não localizado" }[end.ponto];
+  const pontoTxt = { exato: "no imóvel", aproximado: "aproximado: número não localizado com precisão", manual: "informado manualmente", ausente: "não localizado" }[end.ponto];
   const precisa = end.ponto === "aproximado" || end.ponto === "ausente";
   $("#dc-end-res").innerHTML = `
     <div class="dc-endereco">
@@ -169,8 +169,9 @@ function definirEndereco(end) {
         <dt>Raio da verificação</dt><dd>${end.raio} m ${end.garagem?.code === "sim" || end.garagem?.code === "provavel" ? "(carro dorme no lote)" : "(carro pode dormir na rua)"}</dd>
         <dt>Ponto no mapa</dt><dd class="${precisa ? "dc-alerta" : ""}">${esc(pontoTxt)}</dd>
       </dl>
+      ${end.lat != null && !S.demo ? `<a class="dc-mapa" href="https://www.google.com/maps/search/?api=1&query=${end.lat},${end.lon}" target="_blank" rel="noopener">Conferir o ponto no mapa</a>` : ""}
     </div>
-    ${precisa ? `<p class="note">${end.ponto === "ausente" ? "O endereço não foi encontrado no mapa." : "O mapa achou a rua, mas não o número: o ponto pode estar longe do imóvel."}
+    ${precisa ? `<p class="note">${end.ponto === "ausente" ? "O endereço não foi encontrado no mapa." : "O mapa não tem este número exato (achou a rua ou estimou a posição): o ponto pode estar longe do imóvel."}
       Para precisão, no Google Maps toque e segure sobre o imóvel e copie os números que aparecem (ex.: -23.5733, -46.6417).</p>` : ""}
     ${S.demo ? "" : `<details class="dc-ajuste" ${precisa ? "open" : ""}><summary>Ajustar o ponto do imóvel</summary>
       <div class="dc-linha"><input id="dc-coord" type="text" inputmode="decimal" placeholder="-23.5733, -46.6417" spellcheck="false">
@@ -207,6 +208,7 @@ function renderGuarda() {
           <dt>Tipo</dt><dd>${esc(g.rotulo || "—")}</dd>
           <dt>Ponto no mapa</dt><dd class="${valido ? "" : "dc-alerta"}">${valido ? (g.ponto === "manual" ? "informado manualmente" : "no imóvel") : "aproximado: cole as coordenadas abaixo"}</dd>
         </dl>
+        ${g.lat != null && !S.demo ? `<a class="dc-mapa" href="https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lon}" target="_blank" rel="noopener">Conferir o ponto no mapa</a>` : ""}
       </div>
       ${valido || S.demo ? "" : `<div class="dc-linha"><input id="dc-g-coord" type="text" inputmode="decimal" placeholder="-23.5763, -46.6385" spellcheck="false">
         <button type="button" class="ghost" id="dc-g-coord-ok">Usar</button></div>`}

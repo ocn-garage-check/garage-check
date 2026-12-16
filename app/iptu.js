@@ -134,7 +134,9 @@ export async function geocode(addr) {
     const j = await r.json();
     if (!j[0]) return null;
     const g = j[0];
-    const exato = Boolean(g.address && g.address.house_number) || ["building", "house", "place"].includes(g.addresstype);
+    // Número interpolado (place=house vindo de uma linha de interpolação) pode errar por dezenas de metros.
+    const interpolado = g.category === "place" && g.type === "house" && g.osm_type === "way";
+    const exato = !interpolado && (Boolean(g.address && g.address.house_number) || ["building", "house"].includes(g.addresstype));
     return { lat: (+g.lat).toFixed(6), lon: (+g.lon).toFixed(6), exato };
   } catch { return null; }
 }
