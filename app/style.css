@@ -209,6 +209,8 @@ details.dados dd { margin: 0; text-align: right; font-variant-numeric: tabular-n
 .dc-ficha dd { margin: 0; text-align: right; }
 .dc-ficha dd b { color: var(--v, var(--tinta)); }
 .dc-ficha .dc-alerta { color: var(--possivel); font-weight: 600; }
+.dc-mapa { display: inline-block; margin-top: 10px; color: var(--roxo); font-weight: 700; font-size: .93rem; }
+@media (prefers-color-scheme: dark) { .dc-mapa { color: #c9b6ff; } }
 .dc-ajuste { margin: 12px 0 0; }
 .dc-ajuste summary { cursor: pointer; font-weight: 700; color: var(--roxo); padding: 4px 0; }
 @media (prefers-color-scheme: dark) { .dc-ajuste summary { color: #c9b6ff; } }

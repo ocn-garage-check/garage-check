@@ -1,5 +1,5 @@
 // Service worker: app instalável e consultas já feitas disponíveis offline.
-const VERSION = "gc-v4";
+const VERSION = "gc-v5";
 const SHELL = ["./", "index.html", "style.css", "app.js", "engine.js", "normalize.js", "iptu.js", "dado-check.js", "dado-engine.js", "dado-demo.js", "dado-config.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/ocn.svg"];
 
 self.addEventListener("install", (e) => {
@@ -30,6 +30,11 @@ self.addEventListener("fetch", (e) => {
         return r;
       } catch { return hit || Response.error(); }
     }));
+    return;
+  }
+  // Configuração do login: rede primeiro, para que uma mudança valha já no próximo acesso.
+  if (url.pathname.endsWith("dado-config.js")) {
+    e.respondWith(fetch(e.request).then((r) => { if (r.ok) caches.open(VERSION).then((c) => c.put(e.request, r.clone())); return r; }).catch(() => caches.match(e.request)));
     return;
   }
   e.respondWith(caches.match(e.request).then((hit) => {
