@@ -265,6 +265,10 @@ select { font: 500 1rem/1.2 var(--fonte); color: var(--tinta); width: 100%; padd
 .dc-rec-end { margin-top: 4px; font-weight: 600; }
 .dc-recs .dc-link { padding: 6px 0 0; font-size: .92rem; }
 
+.dc-teste { display: inline-block; vertical-align: middle; margin-left: 8px; font: 700 .72rem/1 var(--fonte); letter-spacing: .04em;
+  text-transform: uppercase; color: var(--possivel); border: 1.5px solid currentColor; border-radius: 999px; padding: 5px 10px; }
+.dc-aviso-teste { margin-top: -6px; }
+
 /* login Google */
 .dc-google-btn { display: inline-flex; align-items: center; gap: 12px; padding: 11px 20px; border-radius: 999px; border: 1.5px solid #dadce0;
   background: #fff; color: #1f1f1f; font: 600 1rem/1 var(--fonte); cursor: pointer; }
@@ -313,6 +317,7 @@ select { font: 500 1rem/1.2 var(--fonte); color: var(--tinta); width: 100%; padd
   .laudo .l-cab img { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #4a0fd0; padding: 6px 8px; border-radius: 6px; }
   .laudo h1 { font-size: 17pt; margin: 0; }
   .laudo .l-cab p { margin: 2px 0 0; color: #555; }
+  .laudo .l-teste { border: 1px solid #b36b00; color: #7a4a00; padding: 5px 8px; font-size: 9pt; margin: 6px 0 0; }
   .laudo h2 { font-size: 11.5pt; margin: 14px 0 6px; color: #4a0fd0; border-bottom: 1px solid #ddd; padding-bottom: 3px; break-after: avoid; }
   .laudo dl { display: grid; grid-template-columns: 13em minmax(0, 1fr); gap: 3px 12px; margin: 0; }
   .laudo dt { color: #555; }

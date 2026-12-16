@@ -63,8 +63,9 @@
   </section>
 
   <section id="painel-dado" role="tabpanel" aria-labelledby="aba-dado" hidden>
-    <h2 class="pagina">Dado Check</h2>
+    <h2 class="pagina">Dado Check <span class="dc-teste">versão de teste</span></h2>
     <p class="sub">Confere se o carro pernoita no endereço declarado pelo locatário, a partir do histórico do rastreador. O arquivo é lido neste aparelho e nada é guardado.</p>
+    <p class="dc-aviso dc-aviso-teste">Versão de teste: os critérios ainda estão sendo calibrados com casos reais. Use o resultado como apoio à análise, não como decisão.</p>
 
     <div id="dc-gate" class="cartao destaque dc-gate">
       <h3>Acesso restrito</h3>
@@ -101,7 +102,7 @@
           <label class="field"><span>Placa (opcional)</span><input id="dc-placa" type="text" placeholder="ABC1D23" autocapitalize="characters"></label>
         </form>
         <div id="dc-arquivo-wrap">
-          <p class="hint">Na SmartGPS, exporte o histórico de posições do veículo, em Excel ou CSV, de pelo menos 14 dias (o ideal são 30).</p>
+          <p class="hint">Na SmartGPS, exporte o histórico de posições do veículo, em Excel ou CSV, de pelo menos 14 dias (o ideal são 30), e envie aqui. Pode enviar antes ou depois de informar o endereço.</p>
           <label class="dc-arquivo"><input type="file" id="dc-file" accept=".csv,.txt,.xlsx,.xls"><span>Escolher arquivo</span></label>
         </div>
         <div id="dc-exemplos" hidden></div>
