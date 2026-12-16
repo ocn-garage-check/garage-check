@@ -1,4 +1,4 @@
-// Dado Check — gerador de históricos sintéticos para demonstração e testes.
+// OCN Check, aba Endereço — gerador de históricos sintéticos para demonstração e testes.
 // Tudo é fictício: pontos, endereço e movimentação são inventados.
 
 export const DEMO_CASA = { lat: -23.5733, lon: -46.6417 };   // ponto fictício em São Paulo

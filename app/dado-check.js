@@ -1,4 +1,4 @@
-// Aba Dado Check: verificação do endereço declarado pelos pernoites do veículo.
+// Aba Endereço (antes "Dado Check"): verificação do endereço declarado pelos pernoites do veículo.
 // Fluxo: login Google → endereço (IPTU + garagem → raio) → arquivo do rastreador → resultado → laudo.
 // Nada é guardado nem enviado: o arquivo é lido no aparelho; só o mapeamento de colunas fica salvo.
 import { ACESSO } from "./acesso-config.js";
@@ -501,7 +501,7 @@ function laudo() {
     ${S.demo ? `<div class="l-demo">DEMONSTRAÇÃO · DADOS FICTÍCIOS · SEM VALOR</div>` : ""}
     <header class="l-cab">
       <img src="icons/ocn.svg" alt="OCN" width="70">
-      <div><h1>Laudo de verificação de endereço</h1><p>Dado Check · versão de teste · critérios ${esc(k.versao)} · emitido em ${dataBR(r.emitido)}</p></div>
+      <div><h1>Laudo de verificação de endereço</h1><p>OCN Check · versão de teste · critérios ${esc(k.versao)} · emitido em ${dataBR(r.emitido)}</p></div>
     </header>
     <p class="l-teste">Versão de teste: os critérios ainda estão em calibração com casos reais. Use este laudo como apoio à análise, não como decisão.</p>
     <h2>Identificação</h2>

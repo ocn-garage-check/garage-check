@@ -1,4 +1,4 @@
-// Dado Check — motor de verificação de endereço por pernoites do veículo.
+// OCN Check, aba Endereço — motor de verificação de endereço por pernoites do veículo.
 // Puro (sem DOM): lê a tabela exportada do rastreador, identifica as paradas com
 // ignição desligada e, para cada dia, onde o carro ficou parado por mais tempo.
 // Nada aqui guarda ou envia dados: tudo roda no aparelho de quem usa.

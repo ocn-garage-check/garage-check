@@ -67,7 +67,7 @@ async function usuarios() {
       catch (err) { st("#adm-st1", msgErro(err), true); }
     });
     $("#adm-usuarios").querySelectorAll("[data-remover]").forEach((b) => b.onclick = async () => {
-      if (!confirm(`Remover o acesso de ${b.dataset.remover}? A pessoa deixa de entrar no Dado Check na próxima vez que abrir o site.`)) return;
+      if (!confirm(`Remover o acesso de ${b.dataset.remover}? A pessoa deixa de entrar no OCN Check na próxima vez que abrir o site.`)) return;
       try { await Acesso.removerUsuario(b.dataset.remover, A.eu.email); st("#adm-st1", "Acesso removido."); await usuarios(); await registros(true); }
       catch (err) { st("#adm-st1", msgErro(err), true); }
     });

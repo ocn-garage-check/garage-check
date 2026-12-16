@@ -1,4 +1,8 @@
-# Garage Check · OCN
+# OCN Check
+
+Duas ferramentas internas da OCN num só app: **Garagem** (se o imóvel tem garagem, pelo IPTU) e **Endereço** (se o carro do locatário pernoita no endereço declarado). Antes se chamava Garage Check e Dado Check.
+
+## Garagem
 
 App de navegador (instalável no celular) que estima, por endereço, se um imóvel na cidade de São Paulo tem garagem, usando o cadastro imobiliário fiscal (IPTU) publicado em dados abertos no GeoSampa (Decreto municipal nº 56.701/2015).
 
@@ -37,7 +41,7 @@ O GeoSampa bloqueia downloads automáticos, por isso o arquivo passa pela Releas
 
 **Atualização anual:** edite a Release `fonte`, troque o anexo pelo arquivo do novo ano e salve. O processamento roda de novo.
 
-## Dado Check (verificação de endereço do locatário)
+## Endereço (verificação do endereço do locatário)
 
 Aba de acesso restrito que confere se o carro **pernoita no endereço declarado**, a partir do histórico exportado do rastreador (SmartGPS ou qualquer planilha com data, posição e ignição).
 

@@ -1,5 +1,5 @@
 // Acesso à base do IPTU e busca de endereço — compartilhado entre a aba
-// Consultar (app.js) e a aba Dado Check (dado-check.js).
+// Garagem (app.js) e a aba Endereço (dado-check.js).
 import { normStreet, streetType } from "./normalize.js";
 
 const DATA = "data/";

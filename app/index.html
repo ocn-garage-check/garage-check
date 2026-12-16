@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Garage Check · OCN</title>
-<meta name="description" content="Consulte por endereço se um imóvel em São Paulo tem garagem, com base no cadastro do IPTU.">
+<title>OCN Check</title>
+<meta name="description" content="OCN Check: garagem do imóvel pelo IPTU e verificação do endereço declarado pelo locatário.">
 <meta name="theme-color" content="#4a0fd0">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Garage Check">
+<meta name="apple-mobile-web-app-title" content="OCN Check">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -21,8 +21,8 @@
   <div class="barra-in">
     <img class="logo" src="icons/ocn.svg" alt="OCN" width="75" height="22">
     <div class="titulo">
-      <h1>Garage Check</h1>
-      <p>Saiba se o imóvel do cliente tem garagem</p>
+      <h1>OCN Check</h1>
+      <p>Garagem e endereço do locatário</p>
     </div>
     <button class="pill" id="btn-settings" type="button">Ajustes</button>
   </div>
@@ -30,8 +30,8 @@
 
 <nav class="abas" aria-label="Seções">
   <div class="abas-in" role="tablist">
-    <button role="tab" id="aba-consultar" aria-controls="painel-consultar" aria-selected="true">Consultar</button>
-    <button role="tab" id="aba-dado" aria-controls="painel-dado" aria-selected="false" tabindex="-1">Dado Check</button>
+    <button role="tab" id="aba-consultar" aria-controls="painel-consultar" aria-selected="true">Garagem</button>
+    <button role="tab" id="aba-dado" aria-controls="painel-dado" aria-selected="false" tabindex="-1">Endereço</button>
     <button role="tab" id="aba-admin" aria-controls="painel-admin" aria-selected="false" tabindex="-1" hidden>Administração</button>
     <button role="tab" id="aba-recentes" aria-controls="painel-recentes" aria-selected="false" tabindex="-1">Recentes</button>
     <button role="tab" id="aba-sobre" aria-controls="painel-sobre" aria-selected="false" tabindex="-1">Como funciona</button>
@@ -63,7 +63,7 @@
   </section>
 
   <section id="painel-dado" role="tabpanel" aria-labelledby="aba-dado" hidden>
-    <h2 class="pagina">Dado Check <span class="dc-teste">versão de teste</span></h2>
+    <h2 class="pagina">Verificação de endereço <span class="dc-teste">versão de teste</span></h2>
     <p class="sub">Confere se o carro pernoita no endereço declarado pelo locatário, a partir do histórico do rastreador. O arquivo é lido neste aparelho e nada é guardado.</p>
     <p class="dc-aviso dc-aviso-teste">Versão de teste: os critérios ainda estão sendo calibrados com casos reais. Use o resultado como apoio à análise, não como decisão.</p>
 
@@ -116,7 +116,7 @@
 
   <section id="painel-admin" role="tabpanel" aria-labelledby="aba-admin" hidden>
     <h2 class="pagina">Administração</h2>
-    <p class="sub">Quem tem acesso ao Dado Check e o registro de uso. Só gerentes veem esta página.</p>
+    <p class="sub">Quem tem acesso ao OCN Check e o registro de uso. Só gerentes veem esta página.</p>
 
     <section class="cartao destaque">
       <h3>Acessos</h3>
@@ -127,7 +127,7 @@
       </form>
       <p class="status" id="adm-st1" role="status" aria-live="polite"></p>
       <ul class="adm-lista" id="adm-usuarios"></ul>
-      <p class="hint adm-papeis"><b>Usuário</b> usa o Dado Check. <b>Gerente</b> também inclui, exclui e promove pessoas e vê o registro de uso.</p>
+      <p class="hint adm-papeis"><b>Usuário</b> usa a verificação de endereço. <b>Gerente</b> também inclui, exclui e promove pessoas e vê o registro de uso.</p>
     </section>
 
     <section class="cartao destaque">
@@ -155,7 +155,7 @@
 
   <section id="painel-sobre" role="tabpanel" aria-labelledby="aba-sobre" hidden>
     <h2 class="pagina">Como funciona</h2>
-    <p class="sub">O Garage Check cruza o endereço com o cadastro imobiliário fiscal do IPTU, publicado em dados abertos no GeoSampa.</p>
+    <p class="sub">A aba Garagem cruza o endereço com o cadastro imobiliário fiscal do IPTU, publicado em dados abertos no GeoSampa.</p>
     <div class="cartao destaque sobre">
       <dl class="regras">
         <div class="v-sim"><dt>Sim</dt><dd>Há vaga de garagem registrada no IPTU do endereço, como unidade própria ou junto ao apartamento (por exemplo, “AP 11 E VG”).</dd></div>
