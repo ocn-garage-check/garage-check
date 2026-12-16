@@ -188,4 +188,10 @@ globalThis.fetch = resp({ lat: "-23.5", lon: "-46.6", category: "place", type: "
 assert.equal((await geocode("x")).exato, true); ok++; console.log("ok  geocodificação: ponto de endereço conta como exato");
 globalThis.fetch = resp({ lat: "-23.5", lon: "-46.6", category: "highway", type: "residential", addresstype: "road", address: { road: "Rua X" } });
 assert.equal((await geocode("x")).exato, false); ok++; console.log("ok  geocodificação: só a rua → aproximado");
+globalThis.fetch = resp({ lat: "-23.56", lon: "-46.65", category: "shop", type: "mall", addresstype: "shop", address: { house_number: "1230", road: "Avenida Paulista" } });
+assert.equal((await geocode("Avenida Paulista, 1506, São Paulo - SP", { rua: "Avenida Paulista", num: "1506", cidade: "São Paulo", uf: "SP" })).exato, false);
+ok++; console.log("ok  geocodificação: outro número da mesma rua (ex.: um shopping) não conta como exato");
+globalThis.fetch = resp({ lat: "-23.56", lon: "-46.65", category: "building", type: "yes", addresstype: "building", address: { house_number: "1506", road: "Avenida Paulista" } });
+assert.equal((await geocode("Avenida Paulista, 1506, São Paulo - SP", { rua: "Avenida Paulista", num: "1506", cidade: "São Paulo", uf: "SP" })).exato, true);
+ok++; console.log("ok  geocodificação: mesmo número conta como exato");
 console.log(`\n${ok} testes passaram.`);
