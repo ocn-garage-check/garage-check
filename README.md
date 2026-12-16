@@ -54,14 +54,18 @@ Critérios versionados (`DC-1`) em `app/dado-engine.js`.
 
 **Demonstração:** funciona sem login, com quatro casos fictícios gerados no próprio aparelho (mora no endereço, endereço falso, motorista que trabalha à noite, carro guardado em estacionamento), e permite declarar um local de guarda fictício.
 
-### Ativar o login com Google (uma vez, cerca de 10 minutos)
+### Acesso: login Google (Firebase) e Administração
 
-1. Em [console.cloud.google.com](https://console.cloud.google.com), crie um projeto (ex.: "Garage Check").
-2. **APIs e serviços → Tela de consentimento OAuth:** tipo **Interno** se a empresa usa Google Workspace (só contas da empresa); senão **Externo**.
-3. **APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth → Aplicativo da Web.** Em **Origens JavaScript autorizadas**, coloque o endereço do site (ex.: `https://ocn-garage-check.github.io`). Copie o **ID do cliente**.
-4. Neste repositório, edite `app/dado-config.js`: cole o ID em `googleClientId` e preencha `dominiosPermitidos` (ex.: `["ocnbrasil.com.br"]`) ou `emailsPermitidos`. Salve (commit); o site é republicado sozinho.
+Só contas Google do domínio da empresa (`dominios` em `app/acesso-config.js`) **e** incluídas por um gerente entram. O **dono** (primeiro gerente) é gerente sempre. Gerentes veem a aba **Administração**: incluem e removem pessoas, promovem a gerente e consultam o registro de uso (entradas, saídas, tentativas sem acesso, alterações de acesso e, se ativado, laudos gerados). As regras do Firestore (`firestore.rules`) fazem essa conferência no servidor do Google: a tela só reflete o que elas permitem.
 
-Nesta fase o login controla a tela: como não há dados no servidor, não há o que proteger além disso. Na fase 2 (integração direta com a API do rastreador), a chave da API fica numa função de servidor que repete a validação do login.
+Configuração (uma vez, pelo console do Firebase):
+
+1. **Authentication → Método de login → Google:** ativar. Em **Configurações → Domínios autorizados**, adicionar `ocn-garage-check.github.io`.
+2. **Firestore Database:** criar em `southamerica-east1` (São Paulo), modo produção. Na aba **Regras**, colar o conteúdo de `firestore.rules` e publicar.
+3. **Firestore → TTL:** criar uma política na coleção `registros`, campo `expira` (os registros somem sozinhos após 12 meses).
+4. **Configurações do projeto → Seus apps → Web:** copiar o `firebaseConfig` para `app/acesso-config.js`, junto com o e-mail do dono. O mesmo e-mail do dono está nas regras: se o dono mudar, altere os dois.
+
+O registro de uso é gravado pelo próprio aplicativo: as regras impedem editar ou apagar, mas não garantem que todo acesso gere registro. O console do Firebase (Authentication → Usuários) mostra, por conta, o último login gravado pelo Google.
 
 ### Testes
 
