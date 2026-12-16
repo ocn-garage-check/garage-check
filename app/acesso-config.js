@@ -1,4 +1,4 @@
-// Configuração do acesso (login Google via Firebase) do Dado Check e da Administração.
+// Configuração do acesso (login Google via Firebase) do OCN Check (aba Endereço) e da Administração.
 //
 // firebase: o bloco "firebaseConfig" do app da Web no Firebase (Configurações do projeto → Seus apps).
 //           Não é segredo: quem protege os dados são as regras em firestore.rules.
@@ -6,7 +6,7 @@
 // dono:     o primeiro gerente; é gerente sempre e não pode ser removido por outros.
 // registrarLaudos: true para registrar também cada laudo gerado (contrato e veredito, sem localização).
 //
-// Sem "firebase" preenchido, a aba Dado Check oferece só a demonstração.
+// Sem "firebase" preenchido, a aba Endereço oferece só a demonstração.
 export const ACESSO = {
   firebase: {
     apiKey: "AIzaSyB-eb0yJmOp9DptNOJW2P1o4QAzRj0Gsmc",

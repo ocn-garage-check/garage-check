@@ -1,4 +1,4 @@
-/* Garage Check — identidade OCN: faixa roxa em degradê, abas sublinhadas,
+/* OCN Check — identidade OCN: faixa roxa em degradê, abas sublinhadas,
    cartões brancos com borda roxa à esquerda, botões roxos arredondados, Outfit. */
 :root {
   --roxo: #5a12e6;
@@ -166,7 +166,7 @@ details.dados dd { margin: 0; text-align: right; font-variant-numeric: tabular-n
 @keyframes placa { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .result.entra .placa { animation: none; } }
 
-/* =================================================================== Dado Check */
+/* =================================================================== aba Endereço */
 .cartao h3 { font: 700 1.15rem/1.25 var(--fonte); margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
 .dc-passo h3 .n { width: 28px; height: 28px; border-radius: 50%; background: var(--roxo); color: #fff; display: inline-grid; place-items: center;
   font-size: .95rem; flex: none; }

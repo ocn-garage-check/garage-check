@@ -118,7 +118,7 @@ function renderResult({ nome, num, bairro, cep, rec, verdict, neighbors, note })
 
   $("#btn-share").onclick = async () => {
     const text = `${splitStreet(nome).full}, ${num}: ${v.label}${v.range ? ` (${v.range[0]}–${v.range[1]}%)` : ""}. ${v.headline}`;
-    try { if (navigator.share) await navigator.share({ title: "Garage Check", text, url: location.href }); else { await navigator.clipboard.writeText(text); status("Resumo copiado."); } } catch {}
+    try { if (navigator.share) await navigator.share({ title: "OCN Check", text, url: location.href }); else { await navigator.clipboard.writeText(text); status("Resumo copiado."); } } catch {}
   };
   // Geocodifica para abrir o Street View já no ponto certo.
   geocode(addr).then((g) => { const a = $("#lnk-sv"); if (g && a) a.href = mapsLinks(addr, g).sv; });

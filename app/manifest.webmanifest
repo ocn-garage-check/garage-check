@@ -1,7 +1,7 @@
 {
-  "name": "Garage Check · OCN",
-  "short_name": "Garage Check",
-  "description": "Consulta por endereço se um imóvel em São Paulo tem garagem, com base no cadastro do IPTU.",
+  "name": "OCN Check",
+  "short_name": "OCN Check",
+  "description": "Garagem do imóvel pelo IPTU e verificação do endereço declarado pelo locatário.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",

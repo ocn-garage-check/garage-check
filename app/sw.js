@@ -1,5 +1,5 @@
 // Service worker: app instalável e consultas já feitas disponíveis offline.
-const VERSION = "gc-v7";
+const VERSION = "gc-v8";
 const SHELL = ["./", "index.html", "style.css", "app.js", "engine.js", "normalize.js", "iptu.js", "dado-check.js", "dado-engine.js", "dado-demo.js", "acesso.js", "acesso-config.js", "admin.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/ocn.svg"];
 
 self.addEventListener("install", (e) => {
