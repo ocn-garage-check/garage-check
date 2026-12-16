@@ -37,6 +37,32 @@ O GeoSampa bloqueia downloads automáticos, por isso o arquivo passa pela Releas
 
 **Atualização anual:** edite a Release `fonte`, troque o anexo pelo arquivo do novo ano e salve. O processamento roda de novo.
 
+## Dado Check (verificação de endereço do locatário)
+
+Aba de acesso restrito que confere se o carro **pernoita no endereço declarado**, a partir do histórico exportado do rastreador (SmartGPS ou qualquer planilha com data, posição e ignição).
+
+1. **Endereço:** busca no IPTU. A garagem define o raio: com garagem, 100 m (o carro dorme no lote); sem dado, 200 m; garagem improvável, 250 m (dorme na rua). Se o mapa só achar a rua, o operador cola as coordenadas do imóvel.
+2. **Arquivo:** Excel (.xlsx/.xls) ou CSV. As colunas são reconhecidas sozinhas ou indicadas uma vez (o mapeamento fica salvo no aparelho).
+3. **Resultado:** para cada dia (das 12h às 12h do dia seguinte), o local onde o carro ficou mais tempo parado com a ignição desligada. Compatível com 60% ou mais dos dias no endereço; inconclusivo entre 40% e 60%; divergente abaixo disso; mínimo de 7 dias válidos. Critérios versionados (`DC-1`) em `app/dado-engine.js`.
+4. **Laudo:** página para imprimir ou salvar em PDF, com operador, contrato, placa, critérios e a impressão digital (SHA-256) do arquivo, sem coordenadas.
+
+**Privacidade:** o arquivo é lido só no aparelho de quem usa. Nada é enviado nem guardado, exceto o mapeamento de colunas. O resultado e o laudo não contêm coordenadas. O endereço declarado (sem nome de pessoa) é enviado ao OpenStreetMap para achar o ponto no mapa.
+
+**Demonstração:** funciona sem login, com três casos fictícios gerados no próprio aparelho (mora no endereço, endereço falso, motorista que trabalha à noite).
+
+### Ativar o login com Google (uma vez, cerca de 10 minutos)
+
+1. Em [console.cloud.google.com](https://console.cloud.google.com), crie um projeto (ex.: "Garage Check").
+2. **APIs e serviços → Tela de consentimento OAuth:** tipo **Interno** se a empresa usa Google Workspace (só contas da empresa); senão **Externo**.
+3. **APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth → Aplicativo da Web.** Em **Origens JavaScript autorizadas**, coloque o endereço do site (ex.: `https://ocn-garage-check.github.io`). Copie o **ID do cliente**.
+4. Neste repositório, edite `app/dado-config.js`: cole o ID em `googleClientId` e preencha `dominiosPermitidos` (ex.: `["ocnbrasil.com.br"]`) ou `emailsPermitidos`. Salve (commit); o site é republicado sozinho.
+
+Nesta fase o login controla a tela: como não há dados no servidor, não há o que proteger além disso. Na fase 2 (integração direta com a API do rastreador), a chave da API fica numa função de servidor que repete a validação do login.
+
+### Testes
+
+`node tests/dado_check.test.mjs`
+
 ## Opcional: foto da fachada
 
 Em **Ajustes** (engrenagem), cole uma chave da Google Maps API com a *Street View Static API* ativa. A foto passa a aparecer no resultado. A chave fica salva só no aparelho.
