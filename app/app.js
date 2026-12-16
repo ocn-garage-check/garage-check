@@ -2,6 +2,7 @@ import { prettyStreet, titleCase } from "./normalize.js";
 import { decode, infer } from "./engine.js";
 import { state, loadMeta as loadMetaData, loadStreets, loadRecords, viaCep, findStreets, parseQuery, geocode } from "./iptu.js";
 import { initDadoCheck } from "./dado-check.js";
+import { initAdmin, usuarioMudou } from "./admin.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -216,7 +217,7 @@ $("#search").addEventListener("submit", async (e) => {
 });
 
 // ------------------------------------------------------------------ abas
-const TABS = ["consultar", "dado", "recentes", "sobre"];
+const TABS = ["consultar", "dado", "admin", "recentes", "sobre"];
 function selectTab(name, focus = false) {
   for (const t of TABS) {
     const on = t === name, tab = $("#aba-" + t);
@@ -230,7 +231,11 @@ TABS.forEach((t, i) => {
   tab.onclick = () => selectTab(t);
   tab.onkeydown = (e) => {
     const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (d) { e.preventDefault(); selectTab(TABS[(i + d + TABS.length) % TABS.length], true); }
+    if (d) {
+      e.preventDefault();
+      const vis = TABS.filter((x) => !$("#aba-" + x).hidden), k = vis.indexOf(t);
+      selectTab(vis[(k + d + vis.length) % vis.length], true);
+    }
   };
 });
 
@@ -244,7 +249,8 @@ $("#settings").addEventListener("close", () => {
 (async () => {
   await loadMeta();
   renderRecent();
-  initDadoCheck();
+  initAdmin();
+  initDadoCheck(usuarioMudou);
   if (state.meta && "requestIdleCallback" in window) requestIdleCallback(() => loadStreets().catch(() => {}));
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

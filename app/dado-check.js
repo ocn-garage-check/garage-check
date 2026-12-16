@@ -1,7 +1,8 @@
 // Aba Dado Check: verificação do endereço declarado pelos pernoites do veículo.
 // Fluxo: login Google → endereço (IPTU + garagem → raio) → arquivo do rastreador → resultado → laudo.
 // Nada é guardado nem enviado: o arquivo é lido no aparelho; só o mapeamento de colunas fica salvo.
-import { DADO_CONFIG } from "./dado-config.js";
+import { ACESSO } from "./acesso-config.js";
+import * as Acesso from "./acesso.js";
 import { state, loadStreets, loadRecords, viaCep, findStreets, parseQuery, geocode, reverseGeocode } from "./iptu.js";
 import { decode, infer } from "./engine.js";
 import { prettyStreet, titleCase } from "./normalize.js";
@@ -18,7 +19,8 @@ const LIMPO = { endereco: null, guarda: null, arquivo: null, mapa: null, resulta
 const st = (id, msg, err = false) => { const el = $(id); el.textContent = msg || ""; el.classList.toggle("err", err); };
 
 // ================================================================ acesso
-export function initDadoCheck() {
+// `aoMudarUsuario(usuario|null)` avisa o app (para mostrar a aba Administração a gerentes).
+export function initDadoCheck(aoMudarUsuario = () => {}) {
   $("#dc-demo").onclick = () => entrar({ email: "demonstração", nome: "Demonstração" }, true);
   $("#dc-sair").onclick = sair;
   $("#dc-end").addEventListener("submit", localizar);
@@ -27,54 +29,35 @@ export function initDadoCheck() {
     <div class="dc-casos">${Object.entries(CENARIOS).map(([k, c]) => `<button type="button" class="dc-caso" data-c="${k}"><b>${esc(c.titulo)}</b><small>${esc(c.resumo)}</small></button>`).join("")}</div>`;
   $("#dc-exemplos").querySelectorAll("[data-c]").forEach((b) => b.onclick = () => exemplo(b.dataset.c));
 
-  const cfg = DADO_CONFIG;
-  if (!cfg.googleClientId) {
+  if (!Acesso.configurado()) {
     $("#dc-gate-msg").textContent = "O login com Google ainda não foi configurado neste site. Enquanto isso, só a demonstração está disponível.";
     return;
   }
-  if (!cfg.dominiosPermitidos.length && !cfg.emailsPermitidos.length) {
-    $("#dc-gate-msg").textContent = "O login está configurado, mas nenhum domínio ou e-mail foi autorizado. Ajuste o arquivo dado-config.js.";
-    return;
-  }
-  $("#dc-gate-msg").textContent = "Entre com sua conta Google da empresa para verificar um locatário.";
-  const s = document.createElement("script");
-  s.src = "https://accounts.google.com/gsi/client"; s.async = true;
-  s.onload = () => {
-    google.accounts.id.initialize({
-      client_id: cfg.googleClientId, callback: aoLogar, auto_select: false, cancel_on_tap_outside: true,
-      ...(cfg.dominiosPermitidos.length === 1 ? { hd: cfg.dominiosPermitidos[0] } : {}),
-    });
-    google.accounts.id.renderButton($("#dc-google"), { theme: "outline", size: "large", text: "signin_with", locale: "pt-BR", shape: "pill" });
+  const dom = ACESSO.dominios.map((d) => "@" + d).join(" ou ");
+  $("#dc-gate-msg").textContent = `Entre com sua conta Google ${dom} para verificar um locatário.`;
+  $("#dc-google").innerHTML = `<button type="button" class="dc-google-btn" id="dc-entrar"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92a8.78 8.78 0 0 0 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>Entrar com Google</button>`;
+  $("#dc-entrar").onclick = async () => {
+    $("#dc-gate-msg").classList.remove("err");
+    try { await Acesso.entrar(); } catch (e) { negar(e.message); }
   };
-  s.onerror = () => { $("#dc-gate-msg").textContent = "Não foi possível carregar o login do Google. Verifique a conexão."; };
-  document.head.appendChild(s);
+  Acesso.observar(({ estado, usuario, msg }) => {
+    aoMudarUsuario(estado === "ok" ? usuario : null);
+    if (estado === "ok") {
+      if (!S.usuario || S.demo || S.usuario.email !== usuario.email) entrar(usuario, false);
+      else S.usuario = usuario;
+      return;
+    }
+    if (S.usuario && !S.demo) limparSessao();
+    if (msg) negar(msg);
+  });
 }
 
-function jwt(token) {
-  const b = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-  const bin = atob(b + "===".slice((b.length + 3) % 4));
-  return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
-}
-
-// Esta conferência no navegador controla a tela, não protege dados: na fase 1 não há
-// dado nenhum no servidor. Na fase 2, a função de servidor repete a validação do token.
-function aoLogar({ credential }) {
-  const cfg = DADO_CONFIG;
-  let p;
-  try { p = jwt(credential); } catch { return negar("Não foi possível ler o login."); }
-  const email = String(p.email || "").toLowerCase();
-  const dominio = p.hd || email.split("@")[1];
-  const ok = p.aud === cfg.googleClientId && /accounts\.google\.com$/.test(p.iss) && p.exp * 1000 > Date.now() && p.email_verified
-    && (cfg.dominiosPermitidos.map((d) => d.toLowerCase()).includes(dominio) || cfg.emailsPermitidos.map((e) => e.toLowerCase()).includes(email));
-  if (!ok) return negar(`A conta ${email || "informada"} não tem acesso ao Dado Check.`);
-  entrar({ email, nome: p.name || email }, false);
-}
 const negar = (msg) => { $("#dc-gate-msg").textContent = msg; $("#dc-gate-msg").classList.add("err"); };
 
 function entrar(usuario, demo) {
   Object.assign(S, { usuario, demo, ...LIMPO });
   $("#dc-gate").hidden = true; $("#dc-app").hidden = false;
-  $("#dc-quem").textContent = demo ? "Modo demonstração" : usuario.email;
+  $("#dc-quem").textContent = demo ? "Modo demonstração" : `${usuario.email}${usuario.papel === "gerente" ? " · gerente" : ""}`;
   $("#dc-sair").textContent = demo ? "Encerrar demonstração" : "Sair";
   $("#dc-demo-aviso").hidden = !demo;
   $("#dc-exemplos").hidden = !demo;
@@ -84,11 +67,16 @@ function entrar(usuario, demo) {
     garagem: { code: "sim", label: "Sim (simulado)" } });
 }
 
-function sair() {
-  if (!S.demo && window.google?.accounts?.id) google.accounts.id.disableAutoSelect();
+async function sair() {
+  if (S.demo || !S.usuario) return limparSessao();
+  try { await Acesso.sair(S.usuario.email); } catch { limparSessao(); }   // a saída real chega pelo observar()
+}
+
+function limparSessao() {
   Object.assign(S, { usuario: null, demo: false, ...LIMPO });
   $("#dc-app").hidden = true; $("#dc-gate").hidden = false;
   $("#dc-gate-msg").classList.remove("err");
+  if (Acesso.configurado()) $("#dc-gate-msg").textContent = `Entre com sua conta Google ${ACESSO.dominios.map((d) => "@" + d).join(" ou ")} para verificar um locatário.`;
   reiniciar();
 }
 
@@ -547,6 +535,7 @@ function laudo() {
     <p class="l-nota">Este laudo indica compatibilidade entre o endereço declarado e os locais de pernoite do veículo; não é prova de residência e mede o veículo, não a pessoa. Resultado não compatível exige revisão humana e oportunidade de explicação ao locatário antes de qualquer medida (LGPD, art. 20). O arquivo foi processado apenas no aparelho do operador; nenhum dado de localização foi armazenado e este laudo não contém coordenadas. O tipo dos locais recorrentes foi identificado a partir do ponto, enviado sem identificação ao OpenStreetMap, e do IPTU; endereços desses locais só constam quando consultados pelo operador para verificação. A impressão digital permite conferir, depois, que o arquivo analisado é o mesmo guardado no dossiê.</p>
     <div class="l-ass"><span>Revisado por</span><span>Data</span></div>`;
   el.hidden = false;
+  if (!S.demo) Acesso.registrarLaudo(contrato, r.veredito);
   const fim = () => { el.hidden = true; el.innerHTML = ""; window.removeEventListener("afterprint", fim); };
   window.addEventListener("afterprint", fim);
   window.print();

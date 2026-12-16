@@ -32,6 +32,7 @@
   <div class="abas-in" role="tablist">
     <button role="tab" id="aba-consultar" aria-controls="painel-consultar" aria-selected="true">Consultar</button>
     <button role="tab" id="aba-dado" aria-controls="painel-dado" aria-selected="false" tabindex="-1">Dado Check</button>
+    <button role="tab" id="aba-admin" aria-controls="painel-admin" aria-selected="false" tabindex="-1" hidden>Administração</button>
     <button role="tab" id="aba-recentes" aria-controls="painel-recentes" aria-selected="false" tabindex="-1">Recentes</button>
     <button role="tab" id="aba-sobre" aria-controls="painel-sobre" aria-selected="false" tabindex="-1">Como funciona</button>
   </div>
@@ -110,6 +111,36 @@
 
       <section class="cartao destaque dc-passo result" id="dc-p3" hidden></section>
     </div>
+  </section>
+
+  <section id="painel-admin" role="tabpanel" aria-labelledby="aba-admin" hidden>
+    <h2 class="pagina">Administração</h2>
+    <p class="sub">Quem tem acesso ao Dado Check e o registro de uso. Só gerentes veem esta página.</p>
+
+    <section class="cartao destaque">
+      <h3>Acessos</h3>
+      <form id="adm-novo" class="adm-novo" autocomplete="off">
+        <label class="field"><span>E-mail</span><input id="adm-email" type="email" required placeholder="nome@onecarnow.com" spellcheck="false" autocapitalize="off"></label>
+        <label class="field"><span>Papel</span><select id="adm-papel"><option value="usuario">Usuário</option><option value="gerente">Gerente</option></select></label>
+        <button class="primary" type="submit">Incluir</button>
+      </form>
+      <p class="status" id="adm-st1" role="status" aria-live="polite"></p>
+      <ul class="adm-lista" id="adm-usuarios"></ul>
+      <p class="hint adm-papeis"><b>Usuário</b> usa o Dado Check. <b>Gerente</b> também inclui, exclui e promove pessoas e vê o registro de uso.</p>
+    </section>
+
+    <section class="cartao destaque">
+      <h3>Registro de uso</h3>
+      <div class="adm-filtros">
+        <label class="field"><span>Filtrar por e-mail</span><input id="adm-filtro" type="search" placeholder="todos" spellcheck="false" autocapitalize="off"></label>
+        <button type="button" class="ghost" id="adm-atualizar">Atualizar</button>
+        <button type="button" class="ghost" id="adm-csv">Baixar CSV</button>
+      </div>
+      <p class="status" id="adm-st2" role="status" aria-live="polite"></p>
+      <div class="adm-tabela-wrap"><table class="adm-tabela"><thead><tr><th>Data e hora</th><th>Pessoa</th><th>Evento</th></tr></thead><tbody id="adm-registros"></tbody></table></div>
+      <button type="button" class="ghost adm-mais" id="adm-mais" hidden>Carregar mais</button>
+      <p class="hint">Os registros não podem ser alterados nem apagados por ninguém e expiram sozinhos após 12 meses.</p>
+    </section>
   </section>
 
   <section id="painel-recentes" role="tabpanel" aria-labelledby="aba-recentes" hidden>

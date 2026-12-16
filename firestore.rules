@@ -1,0 +1,60 @@
+// Regras de segurança do Firestore — Garage Check / Dado Check.
+// Cole este texto em: Firebase → Firestore Database → Regras → Publicar.
+//
+// Quem entra: conta Google verificada do domínio da empresa E cadastrada por um gerente.
+// O dono (primeiro gerente) é gerente sempre, mesmo sem cadastro.
+// Registros de uso: qualquer pessoa autorizada cria os próprios; só gerentes leem;
+// ninguém edita nem apaga (nem gerentes). Expiram sozinhos em 12 meses (política TTL no campo "expira").
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function eu() { return request.auth.token.email.lower(); }
+    function doDominio(email) { return email.matches('.*@onecarnow[.]com'); }
+    function logado() {
+      return request.auth != null && request.auth.token.email_verified == true && doDominio(eu());
+    }
+    function dono() { return logado() && eu() == 'DONO@onecarnow.com'; }
+    function cadastrado() { return exists(/databases/$(database)/documents/usuarios/$(eu())); }
+    function autorizado() { return dono() || (logado() && cadastrado()); }
+    function gerente() {
+      return dono() || (logado() && cadastrado()
+        && get(/databases/$(database)/documents/usuarios/$(eu())).data.papel == 'gerente');
+    }
+
+    // Cadastro de acessos: id do documento = e-mail em minúsculas.
+    match /usuarios/{email} {
+      allow read: if logado() && (email == eu() || gerente());
+      allow create, update: if gerente()
+        && doDominio(email) && email == email.lower()
+        && request.resource.data.keys().hasOnly(['papel', 'alteradoPor', 'alteradoEm'])
+        && request.resource.data.papel in ['usuario', 'gerente']
+        && request.resource.data.alteradoPor == eu()
+        && request.resource.data.alteradoEm == request.time
+        // ninguém mexe no cadastro do dono além dele mesmo
+        && (email != 'DONO@onecarnow.com' || dono());
+      // não dá para remover a si mesmo (evita ficar sem gerente) nem remover o dono
+      allow delete: if gerente() && email != eu() && email != 'DONO@onecarnow.com';
+    }
+
+    // Registro de uso: só criação.
+    match /registros/{id} {
+      function base() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['email', 'evento', 'quando', 'expira', 'alvo', 'papel', 'contrato', 'veredito'])
+          && d.email == eu()
+          && d.quando == request.time
+          && d.expira > request.time + duration.value(364, 'd')
+          && d.expira < request.time + duration.value(366, 'd');
+      }
+      allow create: if base() && (
+        // conta do domínio, mas sem cadastro: só pode registrar a tentativa
+        (logado() && request.resource.data.evento == 'negado')
+        || (autorizado() && request.resource.data.evento in ['login', 'acesso', 'saida', 'laudo'])
+        || (gerente() && request.resource.data.evento in ['incluido', 'alterado', 'removido'])
+      );
+      allow read: if gerente();
+      allow update, delete: if false;
+    }
+  }
+}
