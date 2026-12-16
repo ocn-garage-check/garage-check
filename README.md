@@ -63,7 +63,7 @@ Configuração (uma vez, pelo console do Firebase):
 1. **Authentication → Método de login → Google:** ativar. Em **Configurações → Domínios autorizados**, adicionar `ocn-garage-check.github.io`.
 2. **Firestore Database:** criar em `southamerica-east1` (São Paulo), modo produção. Na aba **Regras**, colar o conteúdo de `firestore.rules` e publicar.
 3. **Firestore → TTL:** criar uma política na coleção `registros`, campo `expira` (os registros somem sozinhos após 12 meses).
-4. **Configurações do projeto → Seus apps → Web:** copiar o `firebaseConfig` para `app/acesso-config.js`, junto com o e-mail do dono. O mesmo e-mail do dono vai nas regras (no lugar de `DONO@onecarnow.com`).
+4. **Configurações do projeto → Seus apps → Web:** copiar o `firebaseConfig` para `app/acesso-config.js`, junto com o e-mail do dono. O mesmo e-mail do dono está nas regras: se o dono mudar, altere os dois.
 
 O registro de uso é gravado pelo próprio aplicativo: as regras impedem editar ou apagar, mas não garantem que todo acesso gere registro. O console do Firebase (Authentication → Usuários) mostra, por conta, o último login gravado pelo Google.
 

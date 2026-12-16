@@ -14,7 +14,7 @@ service cloud.firestore {
     function logado() {
       return request.auth != null && request.auth.token.email_verified == true && doDominio(eu());
     }
-    function dono() { return logado() && eu() == 'DONO@onecarnow.com'; }
+    function dono() { return logado() && eu() == 'andre.germano@onecarnow.com'; }
     function cadastrado() { return exists(/databases/$(database)/documents/usuarios/$(eu())); }
     function autorizado() { return dono() || (logado() && cadastrado()); }
     function gerente() {
@@ -32,9 +32,9 @@ service cloud.firestore {
         && request.resource.data.alteradoPor == eu()
         && request.resource.data.alteradoEm == request.time
         // ninguém mexe no cadastro do dono além dele mesmo
-        && (email != 'DONO@onecarnow.com' || dono());
+        && (email != 'andre.germano@onecarnow.com' || dono());
       // não dá para remover a si mesmo (evita ficar sem gerente) nem remover o dono
-      allow delete: if gerente() && email != eu() && email != 'DONO@onecarnow.com';
+      allow delete: if gerente() && email != eu() && email != 'andre.germano@onecarnow.com';
     }
 
     // Registro de uso: só criação.

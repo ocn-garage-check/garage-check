@@ -17,6 +17,6 @@ export const ACESSO = {
     appId: "1:1030433839328:web:52768de07396a5cbb99885",
   },
   dominios: ["onecarnow.com"],
-  dono: "",
+  dono: "andre.germano@onecarnow.com",
   registrarLaudos: false,
 };
