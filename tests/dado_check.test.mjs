@@ -44,7 +44,7 @@ t("formato da API SmartGPS (posição em lista, timestamp em ms)", () => {
   assert.equal(pontos[0].ign, true);
 });
 t("raio conforme a garagem", () => {
-  assert.equal(raioPorGaragem("sim"), 100);
+  assert.equal(raioPorGaragem("sim"), 150);
   assert.equal(raioPorGaragem("improvavel"), 250);
   assert.equal(raioPorGaragem(null), 200);
   assert.equal(fmtDist(6234), "~6,2 km");
@@ -178,6 +178,29 @@ t("arquivo de menos de um dia → mensagem clara, sem quebrar", () => {
   const pts = Array.from({ length: 40 }, (_, k) => ({ t: Date.UTC(2026, 10, 2, 15) + k * 10 * 60e3, lat: DEMO_CASA.lat, lon: DEMO_CASA.lon, vel: 0, ign: false }));
   const r = analisar(pts, DEMO_CASA, 100);
   assert.ok(r.erro && /menos de um dia/.test(r.erro), JSON.stringify(r).slice(0, 120));
+});
+t("ignição travada (sempre ligada) → usa a velocidade", () => {
+  const pts = dorminhoco(100).map((p) => ({ ...p, ign: true }));
+  const r = analisar(pts, DEMO_CASA, 150);
+  assert.equal(r.metodo, "velocidade"); assert.equal(r.ignTravada, true);
+  assert.equal(r.veredito, "compativel");
+});
+t("GPS que pula com o carro parado (garagem subterrânea) não quebra o pernoite", () => {
+  const base = Date.UTC(2026, 10, 1, 15), pts = [];
+  for (let d = 0; d < 10; d++) {
+    const b = base + d * 24 * H;
+    for (let k = 0; k < 18; k++) pts.push({ t: b + k * 30 * 60e3, lat: DEMO_CASA.lat + 0.03, lon: DEMO_CASA.lon + k * 0.001, vel: 40, ign: true });
+    for (let k = 0; k < 20; k++) { const pulo = k % 4 === 2 ? 0.0025 : 0; pts.push({ t: b + 10 * H + k * 25 * 60e3, lat: DEMO_CASA.lat + pulo, lon: DEMO_CASA.lon, vel: 0, ign: false }); }
+  }
+  pts.sort((a, b) => a.t - b.t);
+  const r = analisar(pts, DEMO_CASA, 150);
+  assert.ok(r.contagem.casa >= 8, JSON.stringify(r.contagem));
+});
+t("ponto aproximado: divergência vira 'sem conclusão'", () => {
+  const rows = parseCSV(gerarCSV("falso")); const h = findHeader(rows);
+  const pts = toPoints(rows.slice(h + 1), guessMapping(rows[h], [])).pontos;
+  assert.equal(analisar(pts, DEMO_CASA, 150).veredito, "divergente");
+  assert.equal(analisar(pts, DEMO_CASA, 150, null, { pontoAproximado: true }).veredito, "aproximado");
 });
 // geocodificação com respostas simuladas do OpenStreetMap
 const { geocode } = await import("../app/iptu.js");

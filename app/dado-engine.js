@@ -4,7 +4,7 @@
 // Nada aqui guarda ou envia dados: tudo roda no aparelho de quem usa.
 
 export const CRITERIOS = {
-  versao: "DC-1",
+  versao: "DC-2",
   raioParada: 150,        // m: posições dentro deste raio contam como a mesma parada
   horasMinPernoite: 3,    // h: parada principal do dia abaixo disso = dia indefinido
   diasMinimos: 7,         // dias válidos necessários para concluir
@@ -16,7 +16,19 @@ export const CRITERIOS = {
   diasRecorrente: 3,      // noites no mesmo local fora do endereço para virar "local recorrente"
   raioRecorrente: 200,    // m: noites a até esta distância contam como o mesmo local
   proximo: 1000,          // m: local recorrente até esta distância do endereço = verificação manual
+  // Margem estatística: "compatível" exige que, mesmo no pior caso plausível (limite inferior de 90%),
+  // a taxa de noites no endereço fique acima de 45%; "divergente" exige que, no melhor caso, fique abaixo de 60%.
+  // Evita concluir com poucos dias ou taxas no limite (ex.: quem dorme lá só de vez em quando).
+  margemInferior: 0.45,
+  margemSuperior: 0.6,
 };
+
+// Intervalo de Wilson (90%, z = 1,645) para uma proporção x/n.
+export function wilson(x, n, z = 1.645) {
+  if (!n) return [0, 1];
+  const p = x / n, den = 1 + z * z / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+  return [Math.max(0, (c - m) / den), Math.min(1, (c + m) / den)];
+}
 
 // Tipos de local que, identificados, levam a verificação manual em vez de divergência.
 export const TIPOS_GUARDA = new Set(["garagem", "estacionamento"]);
@@ -24,7 +36,7 @@ export const TIPOS_GUARDA = new Set(["garagem", "estacionamento"]);
 // Raio da cerca conforme a garagem: com garagem o carro dorme no lote;
 // sem garagem, dorme na rua e pode ficar a algumas quadras.
 export function raioPorGaragem(code) {
-  if (code === "sim" || code === "provavel") return 100;
+  if (code === "sim" || code === "provavel") return 150;   // 150 m: em condomínio grande a garagem fica longe do ponto
   if (code === "improvavel" || code === "nao") return 250;
   return 200;
 }
@@ -74,7 +86,7 @@ function countOutsideQuotes(line, d) {
 // ------------------------------------------------------------ colunas
 const norm = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 const PADROES = {
-  datahora: [/data.?\/?.?hora/, /datahora/, /date.?time/, /timestamp/, /^dt$/, /humanreadable/, /^momento$/, /data do evento/, /^horario$/, /^time$/],
+  datahora: [/data.*hora/, /datahora/, /date.?time/, /timestamp/, /^dt$/, /humanreadable/, /^momento$/, /data.*evento/, /horario/, /^time$/, /gps.*time|time.*gps/],
   data: [/^data$/, /^date$/, /^dia$/],
   hora: [/^hora$/, /^horario$/, /^time$/],
   lat: [/^lat$/, /latitude/],
@@ -110,7 +122,16 @@ export function guessMapping(headers, sample = []) {
   };
   // ordem importa: "data/hora" antes de "data" e "hora"; lat/lon antes de "posição"
   ["datahora", "lat", "lon", "ignicao", "velocidade"].forEach(take);
+  // Confere pelos valores: "Horário" pode ser só a hora (com a data noutra coluna).
+  const ehDataHora = (j) => { const vs = sample.map((r) => r[j]).filter((v) => String(v ?? "").trim() !== "");
+    return vs.length > 0 && vs.filter((v) => parseDateTime(v) != null && (typeof v === "number" || /\d:\d\d|^\d{10,13}$/.test(String(v).trim()))).length >= vs.length * 0.8; };
+  if (m.datahora != null && sample.length && !ehDataHora(m.datahora)) { used.delete(m.datahora); delete m.datahora; }
   if (m.datahora == null) { take("data"); take("hora"); }
+  // Sem cabeçalho reconhecível: procura a coluna cujos valores são data e hora.
+  if (m.datahora == null && m.data == null && sample.length) {
+    const j = headers.findIndex((_, k) => !used.has(k) && ehDataHora(k));
+    if (j >= 0) { m.datahora = j; used.add(j); }
+  }
   // Coluna "Data" que já traz a hora junto ("02/11/2026 22:15:00") vale como data e hora.
   if (m.datahora == null && m.data != null && m.hora == null && sample.length) {
     const comHora = sample.filter((r) => /\d{1,2}:\d{2}/.test(String(r[m.data] ?? ""))).length;
@@ -250,7 +271,9 @@ const median = (xs) => { const s = [...xs].sort((a, b) => a - b), n = s.length; 
 // ------------------------------------------------------------ análise
 function isParked(p, metodo) {
   if (metodo === "ignicao" && p.ign != null) return p.ign === false;
-  return p.vel != null && p.vel < 3;   // sem ignição na linha (ou no arquivo): velocidade zero
+  // Sem ignição na linha (ou no arquivo): velocidade baixa. Parado, muitos aparelhos marcam 1–6 km/h
+  // por imprecisão do GPS; um carro andando devagar sai do raio da parada e a encerra mesmo assim.
+  return p.vel != null && p.vel < 7;
 }
 
 // Paradas: sequências de posições paradas no mesmo lugar, do primeiro registro
@@ -260,18 +283,27 @@ export function paradas(pts, metodo) {
   while (i < pts.length) {
     if (!isParked(pts[i], metodo)) { i++; continue; }
     const grupo = [pts[i]]; let j = i + 1;
-    while (j < pts.length && isParked(pts[j], metodo) && distM(pts[j], grupo[0]) <= CRITERIOS.raioParada) { grupo.push(pts[j]); j++; }
+    for (;;) {
+      if (j >= pts.length || !isParked(pts[j], metodo)) break;
+      if (distM(pts[j], grupo[0]) <= CRITERIOS.raioParada) { grupo.push(pts[j]); j++; continue; }
+      // Posição parada fora do raio: em garagem subterrânea ou com sinal ruim o GPS "pula".
+      // Se uma das próximas 3 posições (ainda paradas) volta para perto, o carro não saiu: ignora o pulo.
+      let volta = -1;
+      for (let k = j + 1; k < Math.min(pts.length, j + 4) && isParked(pts[k], metodo); k++) if (distM(pts[k], grupo[0]) <= CRITERIOS.raioParada) { volta = k; break; }
+      if (volta < 0) break;
+      j = volta;
+    }
     const ultimo = grupo[grupo.length - 1];
     let fim = ultimo.t;
     if (j < pts.length) {
       const prox = pts[j];
       // Se o próximo registro já está longe e veio muito depois, não sabemos exatamente quando o carro saiu.
-      // Muitos rastreadores param de transmitir com o carro desligado: se o próximo ponto está a até 2 km,
-      // o carro saiu pouco antes dele (desconta o trajeto a ~20 km/h). Mais longe que isso, conta só até o
-      // último registro parado — pode ter havido deslocamento sem sinal.
+      // Muitos rastreadores param de transmitir com o carro desligado e demoram a fixar o GPS ao ligar:
+      // se o próximo ponto está a até 5 km, o carro saiu pouco antes dele (desconta o trajeto a ~20 km/h).
+      // Mais longe que isso, conta só até o último registro parado — pode ter havido deslocamento sem sinal.
       const d = distM(prox, grupo[0]), gap = prox.t - ultimo.t;
       if (d <= CRITERIOS.raioParada || gap <= 2 * H) fim = prox.t;
-      else if (d <= 2000) fim = Math.max(ultimo.t, prox.t - (d / 5.5) * 1000 - 5 * 60e3);
+      else if (d <= 5000) fim = Math.max(ultimo.t, prox.t - (d / 5.5) * 1000 - 5 * 60e3);
       else fim = ultimo.t + 10 * 60e3;
     }
     out.push({ ini: grupo[0].t, fim, lat: median(grupo.map((p) => p.lat)), lon: median(grupo.map((p) => p.lon)) });
@@ -285,8 +317,18 @@ const DIA = 24 * H;
 const inicioJanela = (t) => { const local = t + CRITERIOS.fuso * H; return Math.floor((local - 12 * H) / DIA) * DIA + 12 * H - CRITERIOS.fuso * H; };
 const rotulo = (ini) => { const d = new Date(ini + CRITERIOS.fuso * H); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`; };
 
-export function analisar(pontos, casa, raio, guarda = null) {
-  const metodo = pontos.some((p) => p.ign != null) ? "ignicao" : pontos.some((p) => p.vel != null) ? "velocidade" : null;
+export function analisar(pontos, casa, raio, guarda = null, opcoes = {}) {
+  let metodo = pontos.some((p) => p.ign != null) ? "ignicao" : pontos.some((p) => p.vel != null) ? "velocidade" : null;
+  // Ignição "travada" (instalação que marca sempre ligada ou sempre desligada): não serve para achar paradas.
+  let ignTravada = false;
+  if (metodo === "ignicao") {
+    const com = pontos.filter((p) => p.ign != null), deslig = com.filter((p) => p.ign === false).length;
+    if (deslig < com.length * 0.01 || deslig > com.length * 0.99) {
+      ignTravada = true;
+      metodo = pontos.some((p) => p.vel != null) ? "velocidade" : null;
+      if (!metodo) return { erro: "A coluna de ignição do arquivo não varia (fica sempre ligada ou sempre desligada) e não há velocidade para compensar." };
+    }
+  }
   if (!metodo) return { erro: "O arquivo não tem coluna de ignição nem de velocidade, então não dá para saber quando o carro estava parado." };
   if (pontos.length < 20) return { erro: "Há poucas posições válidas no arquivo para uma análise." };
   const st = paradas(pontos, metodo);
@@ -317,10 +359,12 @@ export function analisar(pontos, casa, raio, guarda = null) {
     dias.push(dia);
   }
   if (!dias.length) return { erro: "O arquivo cobre menos de um dia inteiro. Exporte um período maior (o ideal são 30 dias)." };
-  return resumir(dias, casa, raio, metodo, pontos, guarda);
+  const r = resumir(dias, casa, raio, metodo, pontos, guarda, Boolean(opcoes.pontoAproximado));
+  r.ignTravada = ignTravada;
+  return r;
 }
 
-function resumir(dias, casa, raio, metodo, pontos, guarda) {
+function resumir(dias, casa, raio, metodo, pontos, guarda, pontoAproximado) {
   // Locais recorrentes: noites fora do endereço que se repetem no mesmo ponto.
   const grupos = [];
   for (const d of dias.filter((x) => x.status === "fora")) {
@@ -337,7 +381,7 @@ function resumir(dias, casa, raio, metodo, pontos, guarda) {
   const privado = { recorrentes: rec.map((g) => ({ lat: g.lat, lon: g.lon })) };
   const diasPub = dias.map(({ local, ...d }) => d);
   const base = {
-    criterios: { ...CRITERIOS, raio }, metodo, guarda: Boolean(guarda),
+    criterios: { ...CRITERIOS, raio }, metodo, guarda: Boolean(guarda), pontoAproximado,
     periodo: { ini: pontos[0].t, fim: pontos[pontos.length - 1].t }, posicoes: pontos.length,
     dias: diasPub, recorrentes,
   };
@@ -354,15 +398,19 @@ export function concluir(res) {
   const ok = c.casa + c.guarda;
   const taxa = c.validos ? ok / c.validos : 0;
   const taxaManual = c.validos ? (ok + c.manual) / c.validos : 0;
+  const [baixo] = wilson(ok, c.validos), [baixoM, altoM] = wilson(ok + c.manual, c.validos);
   let veredito;
   if (c.validos < CRITERIOS.diasMinimos) veredito = "insuficiente";
-  else if (taxa >= CRITERIOS.compativel) veredito = "compativel";
-  else if (taxaManual >= CRITERIOS.compativel) veredito = "manual";
-  else if (taxaManual >= CRITERIOS.inconclusivo) veredito = "inconclusivo";
-  else veredito = "divergente";
+  else if (taxa >= CRITERIOS.compativel && baixo >= CRITERIOS.margemInferior) veredito = "compativel";
+  else if (taxaManual >= CRITERIOS.compativel && baixoM >= CRITERIOS.margemInferior) veredito = "manual";
+  else if (taxaManual < CRITERIOS.inconclusivo && altoM < CRITERIOS.margemSuperior) veredito = "divergente";
+  else veredito = "inconclusivo";
+  // Com o ponto do imóvel aproximado, a distância até o endereço pode ser erro do mapa:
+  // não se afirma nem compatibilidade nem divergência.
+  if (res.pontoAproximado && veredito !== "insuficiente") veredito = "aproximado";
   const recorrentesN = res.recorrentes.reduce((a, r) => a + r.dias, 0);
   const forasDispersos = res.dias.filter((d) => d.status === "fora" && d.rec == null);
-  return { ...res, veredito, taxa, taxaManual, contagem: c,
+  return { ...res, veredito, taxa, taxaManual, intervalo: wilson(ok, c.validos), contagem: c,
     dispersos: forasDispersos.length ? { dias: forasDispersos.length, distancia: median(forasDispersos.map((d) => d.dist)) } : null,
     recorrentesN };
 }
