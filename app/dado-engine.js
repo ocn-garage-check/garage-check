@@ -12,7 +12,14 @@ export const CRITERIOS = {
   inconclusivo: 0.4,      // entre 40% e 60%: revisão humana
   fuso: -3,               // America/Sao_Paulo (sem horário de verão desde 2019)
   janela: "12h às 12h do dia seguinte",
+  raioGuarda: 100,        // m: local de guarda declarado (garagem ou estacionamento)
+  diasRecorrente: 3,      // noites no mesmo local fora do endereço para virar "local recorrente"
+  raioRecorrente: 200,    // m: noites a até esta distância contam como o mesmo local
+  proximo: 1000,          // m: local recorrente até esta distância do endereço = verificação manual
 };
+
+// Tipos de local que, identificados, levam a verificação manual em vez de divergência.
+export const TIPOS_GUARDA = new Set(["garagem", "estacionamento"]);
 
 // Raio da cerca conforme a garagem: com garagem o carro dorme no lote;
 // sem garagem, dorme na rua e pode ficar a algumas quadras.
@@ -240,7 +247,7 @@ const DIA = 24 * H;
 const inicioJanela = (t) => { const local = t + CRITERIOS.fuso * H; return Math.floor((local - 12 * H) / DIA) * DIA + 12 * H - CRITERIOS.fuso * H; };
 const rotulo = (ini) => { const d = new Date(ini + CRITERIOS.fuso * H); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`; };
 
-export function analisar(pontos, casa, raio) {
+export function analisar(pontos, casa, raio, guarda = null) {
   const metodo = pontos.some((p) => p.ign != null) ? "ignicao" : pontos.some((p) => p.vel != null) ? "velocidade" : null;
   if (!metodo) return { erro: "O arquivo não tem coluna de ignição nem de velocidade, então não dá para saber quando o carro estava parado." };
   if (pontos.length < 20) return { erro: "Há poucas posições válidas no arquivo para uma análise." };
@@ -267,50 +274,71 @@ export function analisar(pontos, casa, raio) {
     else {
       const d = distM(p, casa);
       dia.horas = p.dur / H; dia.dist = d; dia.local = { lat: p.lat, lon: p.lon };
-      dia.status = d <= raio ? "casa" : "fora";
+      dia.status = d <= raio ? "casa" : guarda && distM(p, guarda) <= CRITERIOS.raioGuarda ? "guarda" : "fora";
     }
     dias.push(dia);
   }
-  return resumir(dias, casa, raio, metodo, pontos);
+  return resumir(dias, casa, raio, metodo, pontos, guarda);
 }
 
-function resumir(dias, casa, raio, metodo, pontos) {
-  const n = (s) => dias.filter((d) => d.status === s).length;
-  const casaN = n("casa"), foraN = n("fora"), validos = casaN + foraN;
-  const taxa = validos ? casaN / validos : 0;
-  let veredito;
-  if (validos < CRITERIOS.diasMinimos) veredito = "insuficiente";
-  else if (taxa >= CRITERIOS.compativel) veredito = "compativel";
-  else if (taxa >= CRITERIOS.inconclusivo) veredito = "inconclusivo";
-  else veredito = "divergente";
-
-  // Onde o carro dorme quando não está no endereço: mesmo lugar ou lugares variados?
-  let fora = null;
-  const fd = dias.filter((d) => d.status === "fora");
-  if (fd.length) {
-    const grupos = [];
-    for (const d of fd) {
-      const g = grupos.find((x) => distM(x, d.local) <= 300);
-      if (g) g.dias.push(d); else grupos.push({ lat: d.local.lat, lon: d.local.lon, dias: [d] });
-    }
-    grupos.sort((a, b) => b.dias.length - a.dias.length);
-    const top = grupos[0];
-    const concentrado = top.dias.length >= 3 && top.dias.length >= fd.length * 0.5;
-    fora = {
-      dias: fd.length,
-      concentrado,
-      diasNoMesmoLocal: top.dias.length,
-      distancia: concentrado ? distM(top, casa) : median(fd.map((d) => d.dist)),
-    };
+function resumir(dias, casa, raio, metodo, pontos, guarda) {
+  // Locais recorrentes: noites fora do endereço que se repetem no mesmo ponto.
+  const grupos = [];
+  for (const d of dias.filter((x) => x.status === "fora")) {
+    const g = grupos.find((x) => distM(x, d.local) <= CRITERIOS.raioRecorrente);
+    if (g) g.dias.push(d); else grupos.push({ lat: d.local.lat, lon: d.local.lon, dias: [d] });
   }
-  // Sem coordenadas no resultado: a tela e o laudo mostram só status, horas e distâncias.
+  const rec = grupos.filter((g) => g.dias.length >= CRITERIOS.diasRecorrente).sort((a, b) => b.dias.length - a.dias.length);
+  rec.forEach((g, i) => g.dias.forEach((d) => { d.rec = i; }));
+  const recorrentes = rec.map((g) => {
+    const distancia = distM(g, casa);
+    return { dias: g.dias.length, distancia, proximo: distancia <= CRITERIOS.proximo, tipo: null, rotulo: null, fonte: null };
+  });
+  // Coordenadas ficam à parte (só para identificar o tipo de local); nunca vão para a tela nem para o laudo.
+  const privado = { recorrentes: rec.map((g) => ({ lat: g.lat, lon: g.lon })) };
   const diasPub = dias.map(({ local, ...d }) => d);
-  return {
-    criterios: { ...CRITERIOS, raio }, metodo, veredito, taxa,
-    contagem: { casa: casaN, fora: foraN, indef: n("indef"), vazio: n("vazio"), validos, total: dias.length },
+  const base = {
+    criterios: { ...CRITERIOS, raio }, metodo, guarda: Boolean(guarda),
     periodo: { ini: pontos[0].t, fim: pontos[pontos.length - 1].t }, posicoes: pontos.length,
-    dias: diasPub, fora,
+    dias: diasPub, recorrentes,
   };
+  return { ...concluir(base), privado };
+}
+
+// Recalcula status e veredito — chamado de novo quando o tipo dos locais recorrentes é identificado.
+export function concluir(res) {
+  const manual = new Set(res.recorrentes.map((r, i) => (r.proximo || TIPOS_GUARDA.has(r.tipo) ? i : -1)).filter((i) => i >= 0));
+  for (const d of res.dias) if (d.status === "fora" || d.status === "manual") d.status = d.rec != null && manual.has(d.rec) ? "manual" : "fora";
+  const n = (s) => res.dias.filter((d) => d.status === s).length;
+  const c = { casa: n("casa"), guarda: n("guarda"), manual: n("manual"), fora: n("fora"), indef: n("indef"), vazio: n("vazio"), total: res.dias.length };
+  c.validos = c.casa + c.guarda + c.manual + c.fora;
+  const ok = c.casa + c.guarda;
+  const taxa = c.validos ? ok / c.validos : 0;
+  const taxaManual = c.validos ? (ok + c.manual) / c.validos : 0;
+  let veredito;
+  if (c.validos < CRITERIOS.diasMinimos) veredito = "insuficiente";
+  else if (taxa >= CRITERIOS.compativel) veredito = "compativel";
+  else if (taxaManual >= CRITERIOS.compativel) veredito = "manual";
+  else if (taxaManual >= CRITERIOS.inconclusivo) veredito = "inconclusivo";
+  else veredito = "divergente";
+  const recorrentesN = res.recorrentes.reduce((a, r) => a + r.dias, 0);
+  const forasDispersos = res.dias.filter((d) => d.status === "fora" && d.rec == null);
+  return { ...res, veredito, taxa, taxaManual, contagem: c,
+    dispersos: forasDispersos.length ? { dias: forasDispersos.length, distancia: median(forasDispersos.map((d) => d.dist)) } : null,
+    recorrentesN };
+}
+
+// Classifica um local a partir do registro do IPTU (decodificado por engine.js) e/ou da categoria do OpenStreetMap.
+export function classificarLocal({ osm, rec }) {
+  if (osm && osm.categoria === "amenity" && /^parking/.test(osm.tipo || "")) return { tipo: "estacionamento", rotulo: "Estacionamento", fonte: "OpenStreetMap" };
+  if (osm && /^garages?$/.test(osm.tipo || "")) return { tipo: "garagem", rotulo: "Garagem", fonte: "OpenStreetMap" };
+  if (rec) {
+    if (rec.gar > 0 && rec.gar >= rec.n * 0.6) return { tipo: "garagem", rotulo: "Edifício-garagem ou garagem comercial", fonte: "IPTU" };
+    if (rec.terreno) return { tipo: "terreno", rotulo: "Terreno sem construção (pode ser estacionamento a céu aberto)", fonte: "IPTU" };
+    if (rec.vertical || rec.horizontalRes) return { tipo: "residencia", rotulo: rec.vertical ? "Prédio residencial" : "Residência (casa)", fonte: "IPTU" };
+    return { tipo: "outro", rotulo: rec.usoTxt ? `Outro uso: ${rec.usoTxt}` : "Outro uso", fonte: "IPTU" };
+  }
+  return { tipo: "nao_identificado", rotulo: "Não identificado", fonte: null };
 }
 
 export function fmtDist(m) {

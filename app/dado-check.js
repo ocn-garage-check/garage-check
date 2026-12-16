@@ -2,17 +2,18 @@
 // Fluxo: login Google → endereço (IPTU + garagem → raio) → arquivo do rastreador → resultado → laudo.
 // Nada é guardado nem enviado: o arquivo é lido no aparelho; só o mapeamento de colunas fica salvo.
 import { DADO_CONFIG } from "./dado-config.js";
-import { state, loadStreets, loadRecords, viaCep, findStreets, parseQuery, geocode } from "./iptu.js";
+import { state, loadStreets, loadRecords, viaCep, findStreets, parseQuery, geocode, reverseGeocode } from "./iptu.js";
 import { decode, infer } from "./engine.js";
 import { prettyStreet, titleCase } from "./normalize.js";
 import * as E from "./dado-engine.js";
-import { gerarCSV, DEMO_CASA, CENARIOS } from "./dado-demo.js";
+import { gerarCSV, DEMO_CASA, DEMO_ESTAC, DEMO_LOCAIS, CENARIOS } from "./dado-demo.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const SHEETJS = "https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs";
 
-const S = { usuario: null, demo: false, endereco: null, arquivo: null, mapa: null, resultado: null };
+const S = { usuario: null, demo: false, endereco: null, guarda: null, arquivo: null, mapa: null, resultado: null, privado: null, consultas: {} };
+const LIMPO = { endereco: null, guarda: null, arquivo: null, mapa: null, resultado: null, privado: null, consultas: {} };
 
 const st = (id, msg, err = false) => { const el = $(id); el.textContent = msg || ""; el.classList.toggle("err", err); };
 
@@ -71,7 +72,7 @@ function aoLogar({ credential }) {
 const negar = (msg) => { $("#dc-gate-msg").textContent = msg; $("#dc-gate-msg").classList.add("err"); };
 
 function entrar(usuario, demo) {
-  Object.assign(S, { usuario, demo, endereco: null, arquivo: null, mapa: null, resultado: null });
+  Object.assign(S, { usuario, demo, ...LIMPO });
   $("#dc-gate").hidden = true; $("#dc-app").hidden = false;
   $("#dc-quem").textContent = demo ? "Modo demonstração" : usuario.email;
   $("#dc-sair").textContent = demo ? "Encerrar demonstração" : "Sair";
@@ -85,7 +86,7 @@ function entrar(usuario, demo) {
 
 function sair() {
   if (!S.demo && window.google?.accounts?.id) google.accounts.id.disableAutoSelect();
-  Object.assign(S, { usuario: null, demo: false, endereco: null, arquivo: null, mapa: null, resultado: null });
+  Object.assign(S, { usuario: null, demo: false, ...LIMPO });
   $("#dc-app").hidden = true; $("#dc-gate").hidden = false;
   $("#dc-gate-msg").classList.remove("err");
   reiniciar();
@@ -93,7 +94,7 @@ function sair() {
 
 function reiniciar() {
   $("#dc-end").reset(); $("#dc-ids").reset?.();
-  for (const id of ["#dc-escolha", "#dc-end-res", "#dc-colunas", "#dc-p3"]) { $(id).hidden = true; $(id).innerHTML = ""; }
+  for (const id of ["#dc-escolha", "#dc-end-res", "#dc-guarda", "#dc-colunas", "#dc-p3"]) { $(id).hidden = true; $(id).innerHTML = ""; }
   $("#dc-p2").hidden = true; $("#dc-end").hidden = false;
   st("#dc-st1", ""); st("#dc-st2", "");
 }
@@ -179,7 +180,8 @@ function definirEndereco(end) {
       ${S.demo ? "" : `<button type="button" class="ghost" id="dc-trocar">Trocar endereço</button>`}
     </div>`;
   $("#dc-end-res").hidden = false;
-  if ($("#dc-trocar")) $("#dc-trocar").onclick = () => { S.endereco = null; reiniciar(); };
+  if ($("#dc-trocar")) $("#dc-trocar").onclick = () => { S.endereco = null; S.guarda = null; reiniciar(); };
+  renderGuarda();
   const ok = $("#dc-coord-ok");
   if (ok) ok.onclick = () => {
     const m = ($("#dc-coord").value.match(/-?\d+(?:[.,]\d+)?/g) || []).map(E.num);
@@ -191,6 +193,77 @@ function definirEndereco(end) {
   if (aprox) aprox.onclick = () => { end.confirmadoAprox = true; aprox.remove(); liberarPasso2(); };
   if (!precisa || end.confirmadoAprox) liberarPasso2(); else $("#dc-p2").hidden = true;
 }
+
+
+// ---------------------------------------------------------------- local de guarda declarado
+function renderGuarda() {
+  const g = S.guarda, el = $("#dc-guarda");
+  const valido = g && (g.ponto === "exato" || g.ponto === "manual");
+  let corpo;
+  if (g) {
+    corpo = `<div class="dc-endereco dc-guarda-on">
+        <div class="dc-end-txt">${esc(g.texto)}</div>
+        <dl class="dc-ficha">
+          <dt>Tipo</dt><dd>${esc(g.rotulo || "—")}</dd>
+          <dt>Ponto no mapa</dt><dd class="${valido ? "" : "dc-alerta"}">${valido ? (g.ponto === "manual" ? "informado manualmente" : "no imóvel") : "aproximado: cole as coordenadas abaixo"}</dd>
+        </dl>
+      </div>
+      ${valido || S.demo ? "" : `<div class="dc-linha"><input id="dc-g-coord" type="text" inputmode="decimal" placeholder="-23.5763, -46.6385" spellcheck="false">
+        <button type="button" class="ghost" id="dc-g-coord-ok">Usar</button></div>`}
+      <div class="dc-linha dc-acoes-end"><button type="button" class="ghost" id="dc-g-tirar">Remover local de guarda</button></div>`;
+  } else if (S.demo) {
+    corpo = `<button type="button" class="ghost dc-g-demo" id="dc-g-demo">Declarar o estacionamento fictício (a ~450 m) como local de guarda</button>`;
+  } else {
+    corpo = `<details class="dc-ajuste"><summary>Informar garagem ou estacionamento onde o carro fica</summary>
+        <form id="dc-g-form" class="fields dc-g-form" autocomplete="off">
+          <label class="field street"><span>Rua ou CEP</span><input id="dc-g-q" type="text" required></label>
+          <label class="field number"><span>Número</span><input id="dc-g-n" type="text" inputmode="numeric"></label>
+          <button class="ghost" type="submit">Localizar</button>
+        </form></details>`;
+  }
+  el.innerHTML = `<h4>Local de guarda declarado <small>opcional</small></h4>
+    <p class="hint">Se o contrato informa que o carro fica numa garagem ou estacionamento fora do endereço, as noites lá contam como compatíveis.</p>${corpo}`;
+  el.hidden = false;
+  const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
+  on("#dc-g-tirar", () => { S.guarda = null; renderGuarda(); reanalisar(); });
+  on("#dc-g-demo", () => { const l = DEMO_LOCAIS.find((x) => x.tipo === "estacionamento");
+    S.guarda = { texto: l.endereco, lat: DEMO_ESTAC.lat, lon: DEMO_ESTAC.lon, ponto: "exato", rotulo: l.rotulo }; renderGuarda(); reanalisar(); });
+  on("#dc-g-coord-ok", () => {
+    const m = ($("#dc-g-coord").value.match(/-?\d+(?:[.,]\d+)?/g) || []).map(E.num);
+    if (m.length < 2 || Math.abs(m[0]) > 90 || Math.abs(m[1]) > 180) return st("#dc-st1", "Coordenadas inválidas. Use o formato -23.5763, -46.6385.", true);
+    st("#dc-st1", ""); Object.assign(S.guarda, { lat: m[0], lon: m[1], ponto: "manual" }); renderGuarda(); reanalisar();
+  });
+  const f = $("#dc-g-form");
+  if (f) f.onsubmit = async (e) => { e.preventDefault(); await localizarGuarda($("#dc-g-q").value, $("#dc-g-n").value.replace(/\D/g, "")); };
+}
+
+async function localizarGuarda(q, n) {
+  try {
+    let { street, cep, num, bairro = "" } = parseQuery(q, n);
+    let cidade = "São Paulo", uf = "SP";
+    if (cep) { const c = await viaCep(cep); street = c.logradouro; bairro = c.bairro; cidade = c.localidade; uf = c.uf; }
+    if (!street) throw new Error("Informe a rua do local de guarda.");
+    st("#dc-st1", "Localizando o local de guarda…");
+    let rotulo = "Não identificado no IPTU", nome = street;
+    if (cidade === "São Paulo" && state.meta && num) {
+      await loadStreets();
+      const { exact, fuzzy } = findStreets(street, cep, bairro);
+      const rua = exact[0] || fuzzy[0];
+      if (rua) {
+        nome = rua.nome; bairro = rua.bairro;
+        const arr = (await loadRecords(rua.codlog))[String(+num)];
+        if (arr) rotulo = E.classificarLocal({ rec: decode(arr, state.meta) }).rotulo;
+      }
+    }
+    const texto = `${prettyStreet(nome)}${num ? ", " + num : ""}${bairro ? " - " + titleCase(bairro) : ""}, ${cidade} - ${uf}`;
+    const g = await geocode(`${prettyStreet(nome)}${num ? ", " + num : ""}, ${cidade} - ${uf}`);
+    st("#dc-st1", "");
+    S.guarda = { texto, rotulo, lat: g ? +g.lat : null, lon: g ? +g.lon : null, ponto: g ? (g.exato ? "exato" : "aproximado") : "ausente" };
+    renderGuarda(); reanalisar();
+  } catch (err) { st("#dc-st1", err.message || "Não consegui localizar o local de guarda.", true); }
+}
+
+function reanalisar() { if (S.arquivo && S.endereco && !$("#dc-p2").hidden) analisar(); }
 
 function liberarPasso2() {
   $("#dc-p2").hidden = false;
@@ -270,67 +343,132 @@ function colunas(aberto) {
 // ================================================================ passo 3: resultado
 const VEREDITOS = {
   compativel: { palavra: "Compatível", cls: "sim", frase: "O carro pernoita no endereço declarado na maior parte dos dias." },
+  manual: { palavra: "Verificar", cls: "possivel", frase: "O carro dorme com frequência numa garagem, num estacionamento ou num local próximo do endereço. Confirme com o locatário e, se for o caso, registre o local de guarda." },
   inconclusivo: { palavra: "Inconclusivo", cls: "possivel", frase: "O carro divide os pernoites entre o endereço e outros locais. Requer revisão humana." },
   divergente: { palavra: "Divergente", cls: "improvavel", frase: "O carro pernoita, na maior parte dos dias, longe do endereço declarado. Requer revisão humana." },
   insuficiente: { palavra: "Sem conclusão", cls: "indet", frase: "Há poucos dias com pernoite identificável no arquivo para concluir." },
 };
+const STATUS = { casa: "Pernoite no endereço", guarda: "Pernoite no local de guarda", manual: "Pernoite em local a verificar", fora: "Pernoite fora", indef: "Sem parada longa", vazio: "Sem dados" };
+
+const frase = (r) => r.veredito === "compativel" && r.contagem.guarda
+  ? { ...VEREDITOS.compativel, frase: "O carro pernoita no endereço declarado ou no local de guarda declarado na maior parte dos dias." } : VEREDITOS[r.veredito];
+const guardaValida = () => S.guarda && (S.guarda.ponto === "exato" || S.guarda.ponto === "manual");
 
 function analisar() {
   const end = S.endereco, a = S.arquivo;
   if (!end || !a || end.lat == null) return;
   const { pontos, rejeitadas } = E.toPoints(a.dados, S.mapa);
-  const r = E.analisar(pontos, { lat: end.lat, lon: end.lon }, end.raio);
-  if (r.erro) { $("#dc-p3").hidden = true; return st("#dc-st2", r.erro, true); }
+  const g = guardaValida() ? { lat: S.guarda.lat, lon: S.guarda.lon } : null;
+  const res = E.analisar(pontos, { lat: end.lat, lon: end.lon }, end.raio, g);
+  if (res.erro) { $("#dc-p3").hidden = true; return st("#dc-st2", res.erro, true); }
+  const { privado, ...r } = res;
   r.rejeitadas = rejeitadas;
   r.emitido = Date.now();
-  S.resultado = r;
-  mostrar(r);
+  S.resultado = r; S.privado = { ...privado, enderecos: {} }; S.consultas = {};
+  mostrar(r, true);
+  identificar(r);
+}
+
+// Identifica o tipo dos locais recorrentes (garagem, estacionamento, residência…): até 3 locais.
+let seqId = 0;
+async function identificar(r) {
+  const seq = ++seqId, locais = S.privado.recorrentes.slice(0, 3);
+  for (let i = 0; i < locais.length; i++) {
+    const p = locais[i];
+    let cls, endereco = null;
+    if (S.demo) {
+      const l = DEMO_LOCAIS.find((x) => E.distM(x, p) <= 300);
+      cls = l ? { tipo: l.tipo, rotulo: l.rotulo, fonte: l.fonte } : E.classificarLocal({});
+      endereco = l ? l.endereco : null;
+    } else {
+      if (i > 0) await new Promise((ok) => setTimeout(ok, 1100));   // limite do OpenStreetMap: 1 consulta por segundo
+      const rg = await reverseGeocode(p.lat, p.lon);
+      let rec = null;
+      if (rg && rg.rua && state.meta && /s[aã]o paulo/i.test(rg.cidade)) { try { rec = await registroProximo(rg.rua, rg.cep, rg.numero); } catch {} }
+      cls = E.classificarLocal({ osm: rg ? { categoria: rg.categoria, tipo: rg.tipo } : null, rec });
+      if (rg && rg.rua) endereco = `${rg.rua}${rg.numero ? ", " + rg.numero : ""}${rg.bairro ? " - " + rg.bairro : ""} (endereço aproximado do ponto)`;
+    }
+    if (seq !== seqId || S.resultado !== r) return;
+    Object.assign(r.recorrentes[i], cls);
+    S.privado.enderecos[i] = endereco;
+    Object.assign(r, E.concluir(r));
+    mostrar(r, false);
+  }
+}
+
+async function registroProximo(rua, cep, numero) {
+  await loadStreets();
+  const { exact, fuzzy } = findStreets(rua, cep, "");
+  const s = exact[0] || fuzzy[0];
+  const n = +numero;
+  if (!s || !n) return null;
+  const recs = await loadRecords(s.codlog);
+  const k = Object.keys(recs).map(Number).filter((x) => Math.abs(x - n) <= 30).sort((a, b) => Math.abs(a - n) - Math.abs(b - n))[0];
+  return k ? decode(recs[String(k)], state.meta) : null;
 }
 
 const dataBR = (t) => new Date(t).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const diaBR = (iso) => { const [y, m, d] = iso.split("-"); return `${d}/${m}`; };
 const pct = (x) => `${Math.round(x * 100)}%`;
 const horas = (h) => `${Math.round(h)} h`;
+const ehManual = (x) => x.proximo || E.TIPOS_GUARDA.has(x.tipo);
 
-function faixa(dias) {
-  const STATUS = { casa: "Pernoite no endereço", fora: "Pernoite fora", indef: "Sem parada longa", vazio: "Sem dados" };
-  // calendário alinhado por dia da semana (segunda a domingo)
+function faixa(r) {
+  const dias = r.dias;
   const primeiro = new Date(dias[0].data + "T12:00:00Z").getUTCDay();
-  const vazios = (primeiro + 6) % 7;
+  const vazios = (primeiro + 6) % 7;     // calendário de segunda a domingo
   const cel = dias.map((d) => {
     const det = d.status === "casa" ? `${horas(d.horas)} parado no endereço`
-      : d.status === "fora" ? `${horas(d.horas)} parado a ${E.fmtDist(d.dist)} do endereço`
+      : d.status === "guarda" ? `${horas(d.horas)} parado no local de guarda`
+      : d.status === "fora" || d.status === "manual" ? `${horas(d.horas)} parado a ${E.fmtDist(d.dist)} do endereço`
       : d.status === "indef" ? "nenhuma parada de 3 h ou mais" : "sem registros";
     return `<li class="d-${d.status}" title="${diaBR(d.data)} (noite): ${esc(STATUS[d.status])} · ${esc(det)}"><span>${+d.data.slice(8)}</span></li>`;
   });
+  const leg = [["casa", "No endereço"], r.guarda && ["guarda", "Local de guarda"], r.contagem.manual && ["manual", "A verificar"], ["fora", "Fora"],
+    ["indef", "Sem parada longa"], ["vazio", "Sem dados"]].filter(Boolean);
   return `<div class="dc-semana" aria-hidden="true"><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span><span>D</span></div>
     <ol class="dc-dias" aria-label="Pernoites por dia">${"<li class=\"d-pad\"></li>".repeat(vazios)}${cel.join("")}</ol>
-    <ul class="dc-legenda"><li class="d-casa">No endereço</li><li class="d-fora">Fora</li><li class="d-indef">Sem parada longa</li><li class="d-vazio">Sem dados</li></ul>`;
+    <ul class="dc-legenda">${leg.map(([k, t]) => `<li class="d-${k}">${t}</li>`).join("")}</ul>`;
 }
 
-function textoFora(r) {
-  if (!r.fora) return "";
-  const f = r.fora;
-  return f.concentrado
-    ? `Nos dias fora, o carro pernoitou ${f.diasNoMesmoLocal === f.dias ? "sempre" : `${f.diasNoMesmoLocal} de ${f.dias} vezes`} no mesmo local, a ${E.fmtDist(f.distancia)} do endereço.`
-    : `Nos dias fora, os pernoites foram em locais variados, a ${E.fmtDist(f.distancia)} do endereço, em mediana.`;
+function locaisHTML(r, tela) {
+  if (!r.recorrentes.length && !r.dispersos) return "";
+  const itens = r.recorrentes.map((x, i) => {
+    const tipo = x.tipo ? `${esc(x.rotulo)}${x.fonte ? ` <small>(${esc(x.fonte)})</small>` : ""}`
+      : i < 3 && tela ? "identificando o tipo de local…" : "tipo de local não verificado";
+    const consulta = S.consultas[i];
+    const endTxt = consulta ? `<div class="dc-rec-end">${esc(consulta.endereco || "Endereço não encontrado para este ponto.")}${tela ? "" : ` · consultado em ${dataBR(consulta.quando)}`}</div>` : "";
+    const botao = tela && !consulta && x.tipo ? `<button type="button" class="dc-link" data-ver="${i}">Mostrar endereço para verificação</button>` : "";
+    return `<li class="${ehManual(x) ? "r-manual" : "r-fora"}">
+      <div><b>${x.dias} noites</b> num mesmo local, a ${E.fmtDist(x.distancia)} do endereço${x.proximo ? " · <em>próximo</em>" : ""}</div>
+      <div class="dc-rec-tipo">${tipo}</div>${endTxt}${botao}</li>`;
+  });
+  if (r.dispersos) itens.push(`<li class="r-fora"><div><b>${r.dispersos.dias} ${r.dispersos.dias === 1 ? "noite" : "noites"}</b> em locais variados, a ${E.fmtDist(r.dispersos.distancia)} do endereço (mediana)</div></li>`);
+  return `<h4 class="dc-h4">Onde o carro dorme quando não está no endereço</h4><ul class="dc-recs">${itens.join("")}</ul>
+    ${tela && r.recorrentes.some(ehManual) ? `<p class="note">Locais próximos (até 1 km) ou identificados como garagem ou estacionamento não contam como divergência: são para verificação manual. A identificação é um indício; o endereço do ponto pode ser o do lote vizinho.</p>` : ""}`;
 }
 
-function mostrar(r) {
-  const v = VEREDITOS[r.veredito], c = r.contagem;
+function contaTexto(r) {
+  const c = r.contagem, ok = c.casa + c.guarda;
+  return `${ok} de ${c.validos} dias com pernoite no endereço${r.guarda ? " ou no local de guarda" : ""}${c.validos ? ` (${pct(r.taxa)})` : ""}${c.manual ? `; ${c.manual} em local a verificar` : ""}`;
+}
+
+function mostrar(r, rolar) {
+  const v = frase(r), c = r.contagem, ok = c.casa + c.guarda;
   const nota = r.veredito === "compativel"
     ? "Indicador de compatibilidade, não prova de residência."
-    : "Antes de qualquer medida, fale com o locatário e registre a explicação. Pernoites fora podem ter motivo legítimo (casa de parente, oficina, viagem).";
+    : "Antes de qualquer medida, fale com o locatário e registre a explicação. Pernoites fora podem ter motivo legítimo (garagem alugada, casa de parente, oficina, viagem).";
+  const pOk = c.validos ? Math.round(ok / c.validos * 100) : 0, pMan = c.validos ? Math.round(c.manual / c.validos * 100) : 0;
   $("#dc-p3").innerHTML = `
     <h3><span class="n">3</span> Resultado</h3>
     <div class="verdict v-${v.cls}">
       <div class="palavra">${v.palavra}</div>
-      <div class="faixa">${c.casa} de ${c.validos} dias<small>com pernoite no endereço${c.validos ? ` (${pct(r.taxa)})` : ""}</small></div>
-      <div class="medidor"><i style="left:0;right:${100 - Math.round(r.taxa * 100)}%"></i></div>
+      <div class="faixa">${ok} de ${c.validos} dias<small>com pernoite no endereço${r.guarda ? " ou no local de guarda" : ""}${c.validos ? ` (${pct(r.taxa)})` : ""}${c.manual ? ` · ${c.manual} a verificar` : ""}</small></div>
+      <div class="medidor"><i class="m-ok" style="left:0;right:${100 - pOk}%"></i>${pMan ? `<i class="m-man" style="left:${pOk}%;right:${100 - pOk - pMan}%"></i>` : ""}</div>
     </div>
     <p class="headline">${esc(v.frase)}</p>
-    ${r.fora ? `<p class="note">${esc(textoFora(r))}</p>` : ""}
-    ${faixa(r.dias)}
+    ${faixa(r)}
+    ${locaisHTML(r, true)}
     <ul class="evid dc-num">
       <li class="neutro">Período: ${dataBR(r.periodo.ini)} a ${dataBR(r.periodo.fim)} · ${r.posicoes.toLocaleString("pt-BR")} posições</li>
       <li class="neutro">Parado identificado pela ${r.metodo === "ignicao" ? "ignição desligada" : "velocidade zero (o arquivo não tem ignição)"}</li>
@@ -344,17 +482,23 @@ function mostrar(r) {
       <button type="button" id="dc-novo">Nova verificação</button>
     </div>`;
   $("#dc-p3").hidden = false;
+  $("#dc-p3").querySelectorAll("[data-ver]").forEach((b) => b.onclick = () => {
+    const i = +b.dataset.ver;
+    S.consultas[i] = { endereco: S.privado.enderecos[i] || null, quando: Date.now() };
+    mostrar(r, false);
+  });
   $("#dc-laudo").onclick = laudo;
   $("#dc-outro").onclick = () => S.demo ? $("#dc-exemplos").scrollIntoView({ behavior: "smooth" }) : $("#dc-file").click();
-  $("#dc-novo").onclick = () => { S.arquivo = null; S.resultado = null; reiniciar(); if (S.demo) entrar(S.usuario, true); };
-  $("#dc-p3").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  $("#dc-novo").onclick = () => { if (S.demo) entrar(S.usuario, true); else { Object.assign(S, LIMPO); reiniciar(); } };
+  if (rolar) $("#dc-p3").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
 }
 
 // ================================================================ laudo
 function laudo() {
-  const r = S.resultado, end = S.endereco, a = S.arquivo, v = VEREDITOS[r.veredito], c = r.contagem, k = r.criterios;
+  const r = S.resultado, end = S.endereco, a = S.arquivo, v = frase(r), c = r.contagem, k = r.criterios;
   const placa = $("#dc-placa").value.trim().toUpperCase(), contrato = $("#dc-contrato").value.trim();
-  const pontoTxt = { exato: "localizado no imóvel", aproximado: "aproximado (rua)", manual: "informado manualmente pelo operador" }[end.ponto] || end.ponto;
+  const pontoTxt = (p) => ({ exato: "localizado no imóvel", aproximado: "aproximado (rua)", manual: "informado manualmente pelo operador" }[p] || p);
+  const g = guardaValida() ? S.guarda : null;
   const el = $("#laudo");
   el.innerHTML = `
     ${S.demo ? `<div class="l-demo">DEMONSTRAÇÃO · DADOS FICTÍCIOS · SEM VALOR</div>` : ""}
@@ -371,9 +515,10 @@ function laudo() {
     <h2>Endereço declarado</h2>
     <dl>
       <dt>Endereço</dt><dd>${esc(end.texto)}</dd>
-      <dt>Ponto de referência</dt><dd>${esc(pontoTxt)}</dd>
+      <dt>Ponto de referência</dt><dd>${esc(pontoTxt(end.ponto))}</dd>
       <dt>Garagem (IPTU)</dt><dd>${esc(end.garagem?.label || "—")}</dd>
       <dt>Raio considerado</dt><dd>${end.raio} m</dd>
+      <dt>Local de guarda declarado</dt><dd>${g ? `${esc(g.texto)} · ${esc(g.rotulo || "")} · ${esc(pontoTxt(g.ponto))} · raio ${k.raioGuarda} m` : "não informado"}</dd>
     </dl>
     <h2>Arquivo analisado</h2>
     <dl>
@@ -384,18 +529,20 @@ function laudo() {
       <dt>Critério de parada</dt><dd>${r.metodo === "ignicao" ? "ignição desligada" : "velocidade zero"}</dd>
     </dl>
     <h2>Resultado</h2>
-    <p class="l-ver l-${v.cls}"><b>${v.palavra}</b> · ${c.casa} de ${c.validos} dias válidos com pernoite no endereço${c.validos ? ` (${pct(r.taxa)})` : ""}</p>
-    <p>${esc(v.frase)} ${esc(textoFora(r))}</p>
+    <p class="l-ver l-${v.cls}"><b>${v.palavra}</b> · ${esc(contaTexto(r))}</p>
+    <p>${esc(v.frase)}</p>
     <p>Dias sem parada longa: ${c.indef} · dias sem dados: ${c.vazio} (não entram na conta).</p>
-    ${faixa(r.dias)}
+    ${faixa(r)}
+    ${locaisHTML(r, false)}
     <h2>Critérios aplicados (${esc(k.versao)})</h2>
     <ul class="l-crit">
       <li>Cada dia vai das 12h às 12h do dia seguinte (horário de Brasília), para que o pernoite não seja dividido à meia-noite.</li>
-      <li>Em cada dia, considera-se o local onde o carro ficou mais tempo parado (paradas a até ${k.raioParada} m umas das outras somam).</li>
-      <li>Pernoite no endereço: esse local fica a até ${k.raio} m do ponto do imóvel. Paradas principais com menos de ${k.horasMinPernoite} h não contam.</li>
-      <li>Compatível com ${pct(k.compativel)} ou mais dos dias válidos; inconclusivo entre ${pct(k.inconclusivo)} e ${pct(k.compativel)}; divergente abaixo disso; mínimo de ${k.diasMinimos} dias válidos.</li>
+      <li>Em cada dia, considera-se o local onde o carro ficou mais tempo parado (paradas a até ${k.raioParada} m umas das outras somam). Paradas principais com menos de ${k.horasMinPernoite} h não contam.</li>
+      <li>Pernoite no endereço: a até ${k.raio} m do ponto do imóvel. No local de guarda declarado: a até ${k.raioGuarda} m dele.</li>
+      <li>Local recorrente: ${k.diasRecorrente} noites ou mais no mesmo ponto (raio de ${k.raioRecorrente} m) fora do endereço. Se estiver a até ${(k.proximo / 1000).toLocaleString("pt-BR")} km do endereço, ou for identificado como garagem ou estacionamento (IPTU ou OpenStreetMap), vai para verificação manual em vez de contar como divergência.</li>
+      <li>Compatível com ${pct(k.compativel)} ou mais dos dias válidos no endereço ou local de guarda; "verificar" quando isso só é atingido somando os locais em verificação manual; inconclusivo entre ${pct(k.inconclusivo)} e ${pct(k.compativel)}; divergente abaixo disso; mínimo de ${k.diasMinimos} dias válidos.</li>
     </ul>
-    <p class="l-nota">Este laudo indica compatibilidade entre o endereço declarado e os locais de pernoite do veículo; não é prova de residência e mede o veículo, não a pessoa. Resultado não compatível exige revisão humana e oportunidade de explicação ao locatário antes de qualquer medida (LGPD, art. 20). O arquivo foi processado apenas no aparelho do operador; nenhum dado de localização foi armazenado, e este laudo não contém coordenadas. A impressão digital permite conferir, depois, que o arquivo analisado é o mesmo guardado no dossiê.</p>
+    <p class="l-nota">Este laudo indica compatibilidade entre o endereço declarado e os locais de pernoite do veículo; não é prova de residência e mede o veículo, não a pessoa. Resultado não compatível exige revisão humana e oportunidade de explicação ao locatário antes de qualquer medida (LGPD, art. 20). O arquivo foi processado apenas no aparelho do operador; nenhum dado de localização foi armazenado e este laudo não contém coordenadas. O tipo dos locais recorrentes foi identificado a partir do ponto, enviado sem identificação ao OpenStreetMap, e do IPTU; endereços desses locais só constam quando consultados pelo operador para verificação. A impressão digital permite conferir, depois, que o arquivo analisado é o mesmo guardado no dossiê.</p>
     <div class="l-ass"><span>Revisado por</span><span>Data</span></div>`;
   el.hidden = false;
   const fim = () => { el.hidden = true; el.innerHTML = ""; window.removeEventListener("afterprint", fim); };

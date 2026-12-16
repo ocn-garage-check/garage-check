@@ -3,11 +3,19 @@
 
 export const DEMO_CASA = { lat: -23.5733, lon: -46.6417 };   // ponto fictício em São Paulo
 const OUTRO = { lat: -23.6150, lon: -46.6005 };              // ~6 km dali
+export const DEMO_ESTAC = { lat: -23.5763, lon: -46.6385 };  // estacionamento fictício a ~450 m
+
+// Como a demonstração "identifica" os locais (sem consultar a internet).
+export const DEMO_LOCAIS = [
+  { ...OUTRO, tipo: "residencia", rotulo: "Prédio residencial (simulado)", fonte: null, endereco: "Rua Fictícia das Acácias, 210 (simulado)" },
+  { ...DEMO_ESTAC, tipo: "estacionamento", rotulo: "Estacionamento (simulado)", fonte: null, endereco: "Rua Fictícia do Comércio, 88 (simulado)" },
+];
 
 export const CENARIOS = {
   mora: { titulo: "Mora no endereço declarado", resumo: "Dorme no endereço quase todas as noites; algumas noites fora." },
   falso: { titulo: "Endereço declarado falso", resumo: "O carro dorme quase sempre em outro lugar, a uns 6 km." },
   noturno: { titulo: "Motorista que trabalha à noite", resumo: "Roda de madrugada e dorme em casa de manhã até a tarde." },
+  estacionamento: { titulo: "Carro guardado em estacionamento", resumo: "Mora no endereço, mas o carro dorme num estacionamento a duas quadras." },
 };
 
 function rng(seed) {
@@ -21,7 +29,7 @@ const pad2 = (x) => String(x).padStart(2, "0");
 // Gera o histórico e devolve como texto CSV no estilo das planilhas brasileiras
 // (ponto e vírgula, vírgula decimal, data dd/mm/aaaa, ignição "Ligada"/"Desligada").
 export function gerarCSV(cenario, { dias = 30, inicio = "2026-11-01" } = {}) {
-  const r = rng({ mora: 11, falso: 23, noturno: 37 }[cenario] || 5);
+  const r = rng({ mora: 11, falso: 23, noturno: 37, estacionamento: 41 }[cenario] || 5);
   const [Y, M, D] = inicio.split("-").map(Number);
   const t0 = Date.UTC(Y, M - 1, D, 12) + 3 * H;          // meio-dia de Brasília
   const linhas = [];
@@ -55,6 +63,7 @@ export function gerarCSV(cenario, { dias = 30, inicio = "2026-11-01" } = {}) {
     let dormir;
     if (cenario === "falso") dormir = d % 9 === 4 ? DEMO_CASA : OUTRO;
     else if (cenario === "mora") dormir = [6, 17, 25].includes(d) ? OUTRO : DEMO_CASA;
+    else if (cenario === "estacionamento") dormir = [3, 10, 21].includes(d) ? DEMO_CASA : DEMO_ESTAC;
     else dormir = d === 12 ? OUTRO : DEMO_CASA;
 
     if (cenario === "noturno") {

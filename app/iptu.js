@@ -111,6 +111,21 @@ export function parseQuery(q, n) {
   return { street: street.trim(), num, bairro };
 }
 
+// Endereço mais próximo de um ponto (Nominatim, reverso). Envia só o ponto: sem nome, placa ou contrato.
+export async function reverseGeocode(lat, lon) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}`, { headers: { "Accept-Language": "pt-BR" } });
+    const j = await r.json();
+    if (!j || j.error) return null;
+    const a = j.address || {};
+    return {
+      categoria: j.category, tipo: j.type, rua: a.road || a.pedestrian || "", numero: a.house_number || "",
+      bairro: a.suburb || a.neighbourhood || a.quarter || "", cidade: a.city || a.town || a.municipality || "",
+      cep: (a.postcode || "").replace(/\D/g, ""),
+    };
+  } catch { return null; }
+}
+
 // Geocodificação pelo OpenStreetMap (Nominatim). Envia só o endereço, nunca dados de pessoas.
 // `exato` indica se o ponto é do imóvel (número encontrado) ou só da rua.
 export async function geocode(addr) {

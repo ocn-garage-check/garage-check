@@ -1,7 +1,7 @@
 // Testes do motor do Dado Check:  node tests/dado_check.test.mjs
 import assert from "node:assert/strict";
-import { parseCSV, findHeader, guessMapping, mappingProblems, toPoints, analisar, parseDateTime, parseIgn, num, raioPorGaragem, fmtDist } from "../app/dado-engine.js";
-import { gerarCSV, DEMO_CASA } from "../app/dado-demo.js";
+import { parseCSV, findHeader, guessMapping, mappingProblems, toPoints, analisar, concluir, classificarLocal, parseDateTime, parseIgn, num, raioPorGaragem, fmtDist } from "../app/dado-engine.js";
+import { gerarCSV, DEMO_CASA, DEMO_ESTAC } from "../app/dado-demo.js";
 
 let ok = 0;
 const t = (nome, fn) => { fn(); ok++; console.log("ok  " + nome); };
@@ -50,13 +50,13 @@ t("raio conforme a garagem", () => {
   assert.equal(fmtDist(6234), "~6,2 km");
 });
 
-function rodar(cenario, casa = DEMO_CASA, raio = 100) {
+function rodar(cenario, casa = DEMO_CASA, raio = 100, guarda = null) {
   const rows = parseCSV(gerarCSV(cenario));
   const h = findHeader(rows);
   const m = guessMapping(rows[h], rows.slice(h + 1, h + 30));
   const { pontos, rejeitadas } = toPoints(rows.slice(h + 1), m);
   assert.equal(rejeitadas, 0);
-  return analisar(pontos, casa, raio);
+  return analisar(pontos, casa, raio, guarda);
 }
 t("cenário: mora no endereço → compatível", () => {
   const r = rodar("mora");
@@ -64,11 +64,36 @@ t("cenário: mora no endereço → compatível", () => {
   assert.ok(r.contagem.casa >= 24 && r.contagem.fora <= 4, JSON.stringify(r.contagem));
   assert.equal(r.metodo, "ignicao");
 });
-t("cenário: endereço falso → divergente, concentrado a ~6 km", () => {
+t("cenário: endereço falso → divergente, local recorrente a ~6 km", () => {
   const r = rodar("falso");
   assert.equal(r.veredito, "divergente", JSON.stringify(r.contagem));
-  assert.ok(r.fora.concentrado);
-  assert.ok(r.fora.distancia > 5000 && r.fora.distancia < 7000, String(r.fora.distancia));
+  assert.equal(r.recorrentes.length, 1);
+  assert.ok(r.recorrentes[0].distancia > 5000 && r.recorrentes[0].distancia < 7000);
+  assert.equal(r.recorrentes[0].proximo, false);
+  // identificado como residência: continua divergente
+  r.recorrentes[0].tipo = "residencia";
+  assert.equal(concluir(r).veredito, "divergente");
+  // se fosse um estacionamento, viraria verificação manual
+  r.recorrentes[0].tipo = "estacionamento";
+  assert.equal(concluir(r).veredito, "manual");
+});
+t("cenário: estacionamento a ~450 m → verificação manual (próximo)", () => {
+  const r = rodar("estacionamento");
+  assert.equal(r.veredito, "manual", JSON.stringify(r.contagem));
+  assert.ok(r.recorrentes[0].proximo && r.recorrentes[0].distancia < 600);
+  assert.equal(r.contagem.manual, 27);
+});
+t("estacionamento declarado como local de guarda → compatível", () => {
+  const r = rodar("estacionamento", DEMO_CASA, 100, DEMO_ESTAC);
+  assert.equal(r.veredito, "compativel", JSON.stringify(r.contagem));
+  assert.equal(r.contagem.guarda, 27);
+});
+t("classificação do local pelo IPTU e pelo OpenStreetMap", () => {
+  assert.equal(classificarLocal({ osm: { categoria: "amenity", tipo: "parking" } }).tipo, "estacionamento");
+  assert.equal(classificarLocal({ rec: { gar: 40, n: 42 } }).tipo, "garagem");
+  assert.equal(classificarLocal({ rec: { gar: 0, n: 1, terreno: true } }).tipo, "terreno");
+  assert.equal(classificarLocal({ rec: { gar: 12, n: 30, vertical: true } }).tipo, "residencia");
+  assert.equal(classificarLocal({}).tipo, "nao_identificado");
 });
 t("cenário: trabalha à noite → compatível (não confunde)", () => {
   const r = rodar("noturno");
@@ -83,9 +108,10 @@ t("sem ignição, usa a velocidade", () => {
   assert.equal(r.metodo, "velocidade");
   assert.equal(r.veredito, "compativel");
 });
-t("o resultado não carrega coordenadas", () => {
-  const r = rodar("falso");
+t("coordenadas só na parte privada do resultado", () => {
+  const { privado, ...r } = rodar("falso");
   assert.ok(!JSON.stringify(r).includes('"lat"'));
+  assert.equal(privado.recorrentes.length, 1);
 });
 t("poucos dias → dados insuficientes", () => {
   const rows = parseCSV(gerarCSV("mora", { dias: 4 }));
