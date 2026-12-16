@@ -335,6 +335,7 @@ const VEREDITOS = {
   inconclusivo: { palavra: "Inconclusivo", cls: "possivel", frase: "O carro divide os pernoites entre o endereço e outros locais. Requer revisão humana." },
   divergente: { palavra: "Divergente", cls: "improvavel", frase: "O carro pernoita, na maior parte dos dias, longe do endereço declarado. Requer revisão humana." },
   insuficiente: { palavra: "Sem conclusão", cls: "indet", frase: "Há poucos dias com pernoite identificável no arquivo para concluir." },
+  aproximado: { palavra: "Sem conclusão", cls: "indet", frase: "O ponto do imóvel é aproximado, então a distância até os pernoites pode ser erro do mapa, para mais ou para menos. Cole as coordenadas do imóvel no passo 1 para concluir." },
 };
 const STATUS = { casa: "Pernoite no endereço", guarda: "Pernoite no local de guarda", manual: "Pernoite em local a verificar", fora: "Pernoite fora", indef: "Sem parada longa", vazio: "Sem dados" };
 
@@ -355,7 +356,7 @@ function analisar() {
   }
   const { pontos, rejeitadas } = E.toPoints(a.dados, S.mapa);
   const g = guardaValida() ? { lat: S.guarda.lat, lon: S.guarda.lon } : null;
-  const res = E.analisar(pontos, { lat: end.lat, lon: end.lon }, end.raio, g);
+  const res = E.analisar(pontos, { lat: end.lat, lon: end.lon }, end.raio, g, { pontoAproximado: end.ponto === "aproximado" });
   if (res.erro) { $("#dc-p3").hidden = true; return st("#dc-st2", res.erro, true); }
   const { privado, ...r } = res;
   r.rejeitadas = rejeitadas;
@@ -463,12 +464,11 @@ function mostrar(r, rolar) {
       <div class="medidor"><i class="m-ok" style="left:0;right:${100 - pOk}%"></i>${pMan ? `<i class="m-man" style="left:${pOk}%;right:${100 - pOk - pMan}%"></i>` : ""}</div>
     </div>
     <p class="headline">${esc(v.frase)}</p>
-    ${S.endereco.ponto === "aproximado" && r.veredito !== "compativel" ? `<p class="dc-aviso">Atenção: o ponto do imóvel é aproximado (o mapa achou a rua, não o número). A diferença pode ser erro de localização, não do locatário. Cole as coordenadas do imóvel no passo 1 antes de concluir.</p>` : ""}
     ${faixa(r)}
     ${locaisHTML(r, true)}
     <ul class="evid dc-num">
       <li class="neutro">Período: ${dataBR(r.periodo.ini)} a ${dataBR(r.periodo.fim)} · ${r.posicoes.toLocaleString("pt-BR")} posições</li>
-      <li class="neutro">Parado identificado pela ${r.metodo === "ignicao" ? "ignição desligada" : "velocidade zero (o arquivo não tem ignição)"}</li>
+      <li class="neutro">Parado identificado pela ${r.metodo === "ignicao" ? "ignição desligada" : r.ignTravada ? "velocidade baixa (a ignição do arquivo não varia: possível defeito na instalação do rastreador)" : "velocidade baixa (o arquivo não tem ignição)"}</li>
       ${c.indef || c.vazio ? `<li class="neutro">${c.indef ? `${c.indef} ${c.indef === 1 ? "dia" : "dias"} sem parada longa` : ""}${c.indef && c.vazio ? " e " : ""}${c.vazio ? `${c.vazio} sem dados` : ""}, fora da conta</li>` : ""}
       ${r.rejeitadas ? `<li class="neutro">${r.rejeitadas.toLocaleString("pt-BR")} linhas sem data ou posição válidas foram ignoradas</li>` : ""}
     </ul>
@@ -524,10 +524,11 @@ function laudo() {
       <dt>Impressão digital (SHA-256)</dt><dd class="l-hash">${esc(a.hash)}</dd>
       <dt>Período</dt><dd>${dataBR(r.periodo.ini)} a ${dataBR(r.periodo.fim)}</dd>
       <dt>Posições válidas</dt><dd>${r.posicoes.toLocaleString("pt-BR")}${r.rejeitadas ? ` (${r.rejeitadas.toLocaleString("pt-BR")} linhas ignoradas)` : ""}</dd>
-      <dt>Critério de parada</dt><dd>${r.metodo === "ignicao" ? "ignição desligada" : "velocidade zero"}</dd>
+      <dt>Critério de parada</dt><dd>${r.metodo === "ignicao" ? "ignição desligada" : r.ignTravada ? "velocidade baixa (ignição do arquivo não varia)" : "velocidade baixa"}</dd>
     </dl>
     <h2>Resultado</h2>
     <p class="l-ver l-${v.cls}"><b>${v.palavra}</b> · ${esc(contaTexto(r))}</p>
+    ${r.contagem.validos ? `<p>Intervalo de confiança de 90% para a taxa no endereço: ${pct(r.intervalo[0])} a ${pct(r.intervalo[1])}.</p>` : ""}
     <p>${esc(v.frase)}</p>
     ${end.ponto === "aproximado" ? `<p class="l-teste">O ponto do imóvel usado é aproximado (rua localizada, número não). Diferenças podem decorrer de erro de localização.</p>` : ""}
     <p>Dias sem parada longa: ${c.indef} · dias sem dados: ${c.vazio} (não entram na conta).</p>
@@ -539,7 +540,9 @@ function laudo() {
       <li>Em cada dia, considera-se o local onde o carro ficou mais tempo parado (paradas a até ${k.raioParada} m umas das outras somam). Paradas principais com menos de ${k.horasMinPernoite} h não contam.</li>
       <li>Pernoite no endereço: a até ${k.raio} m do ponto do imóvel. No local de guarda declarado: a até ${k.raioGuarda} m dele.</li>
       <li>Local recorrente: ${k.diasRecorrente} noites ou mais no mesmo ponto (raio de ${k.raioRecorrente} m) fora do endereço. Se estiver a até ${(k.proximo / 1000).toLocaleString("pt-BR")} km do endereço, ou for identificado como garagem ou estacionamento (IPTU ou OpenStreetMap), vai para verificação manual em vez de contar como divergência.</li>
-      <li>Compatível com ${pct(k.compativel)} ou mais dos dias válidos no endereço ou local de guarda; "verificar" quando isso só é atingido somando os locais em verificação manual; inconclusivo entre ${pct(k.inconclusivo)} e ${pct(k.compativel)}; divergente abaixo disso; mínimo de ${k.diasMinimos} dias válidos.</li>
+      <li>Compatível com ${pct(k.compativel)} ou mais dos dias válidos no endereço ou local de guarda; "verificar" quando isso só é atingido somando os locais em verificação manual; divergente abaixo de ${pct(k.inconclusivo)}; inconclusivo no meio; mínimo de ${k.diasMinimos} dias válidos.</li>
+      <li>Margem estatística: compatível só se, mesmo no limite inferior de um intervalo de confiança de 90% (Wilson), a taxa ficar em ${pct(k.margemInferior)} ou mais; divergente só se, no limite superior, ficar abaixo de ${pct(k.margemSuperior)}. Com poucos dias ou taxa no limite, o resultado é inconclusivo.</li>
+      <li>Ponto do imóvel aproximado (número não localizado no mapa): não se conclui nem compatibilidade nem divergência.</li>
     </ul>
     <p class="l-nota">Este laudo indica compatibilidade entre o endereço declarado e os locais de pernoite do veículo; não é prova de residência e mede o veículo, não a pessoa. Resultado não compatível exige revisão humana e oportunidade de explicação ao locatário antes de qualquer medida (LGPD, art. 20). O arquivo foi processado apenas no aparelho do operador; nenhum dado de localização foi armazenado e este laudo não contém coordenadas. O tipo dos locais recorrentes foi identificado a partir do ponto, enviado sem identificação ao OpenStreetMap, e do IPTU; endereços desses locais só constam quando consultados pelo operador para verificação. A impressão digital permite conferir, depois, que o arquivo analisado é o mesmo guardado no dossiê.</p>
     <div class="l-ass"><span>Revisado por</span><span>Data</span></div>`;
