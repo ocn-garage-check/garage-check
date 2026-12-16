@@ -121,7 +121,10 @@ function renderResult({ nome, num, bairro, cep, rec, verdict, neighbors, note })
     try { if (navigator.share) await navigator.share({ title: "OCN Check", text, url: location.href }); else { await navigator.clipboard.writeText(text); status("Resumo copiado."); } } catch {}
   };
   // Geocodifica para abrir o Street View já no ponto certo.
-  geocode(addr).then((g) => { const a = $("#lnk-sv"); if (g && a) a.href = mapsLinks(addr, g).sv; });
+  // Street View no ponto só quando o mapa achou exatamente este número; senão, o link fica na busca do
+  // Google Maps (que localiza bem o endereço) e o Street View é aberto de lá.
+  geocode(addr, { rua: splitStreet(nome).full, num: String(num), cidade: "São Paulo", uf: "SP" })
+    .then((g) => { const a = $("#lnk-sv"); if (g && g.exato && a) a.href = mapsLinks(addr, g).sv; });
 }
 
 function renderChoices(list, num, fuzzy) {

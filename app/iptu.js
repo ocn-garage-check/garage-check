@@ -142,7 +142,12 @@ export async function geocode(addr, partes = null) {
     if (!g) return null;
     // Número interpolado (place=house vindo de uma linha de interpolação) pode errar por dezenas de metros.
     const interpolado = g.category === "place" && g.type === "house" && g.osm_type === "way";
-    const exato = !interpolado && (Boolean(g.address && g.address.house_number) || ["building", "house"].includes(g.addresstype));
-    return { lat: (+g.lat).toFixed(6), lon: (+g.lon).toFixed(6), exato };
+    // O mapa às vezes devolve outro imóvel da mesma rua (um shopping, um prédio conhecido):
+    // só é ponto exato se o número encontrado for o número pedido.
+    const pedido = String(partes?.num ?? (addr.match(/,\s*(\d{1,5})\b/) || [])[1] ?? "").replace(/\D/g, "");
+    const achado = String(g.address?.house_number ?? "").split(/[;,]/)[0].replace(/\D/g, "");
+    const mesmoNumero = !pedido || (achado !== "" && achado === pedido);
+    const exato = !interpolado && mesmoNumero && Boolean(achado || ["building", "house"].includes(g.addresstype) && !pedido);
+    return { lat: (+g.lat).toFixed(6), lon: (+g.lon).toFixed(6), exato, numero: achado };
   } catch { return null; }
 }
