@@ -8,7 +8,14 @@
 //
 // Sem "firebase" preenchido, a aba Dado Check oferece só a demonstração.
 export const ACESSO = {
-  firebase: null,
+  firebase: {
+    apiKey: "AIzaSyB-eb0yJmOp9DptNOJW2P1o4QAzRj0Gsmc",
+    authDomain: "garage-check-ocn.firebaseapp.com",
+    projectId: "garage-check-ocn",
+    storageBucket: "garage-check-ocn.firebasestorage.app",
+    messagingSenderId: "1030433839328",
+    appId: "1:1030433839328:web:52768de07396a5cbb99885",
+  },
   dominios: ["onecarnow.com"],
   dono: "",
   registrarLaudos: false,
